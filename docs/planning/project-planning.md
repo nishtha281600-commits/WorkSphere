@@ -1,60 +1,72 @@
-# WorkSphere - Project Planning
+# WorkSphere – Project Planning Document
 
-## 1. Project Overview
-WorkSphere is a web-based employee and project management system that helps organizations manage employees, projects, teams and tasks efficiently.
+## 1. Problem Statement
 
-## 2. Problem Statement
-Managing employees, projects and tasks manually can be time-consuming and difficult. WorkSphere provides a centralized platform to organize and track these activities.
+Managing projects, assigning tasks and tracking team progress can become difficult when information is scattered across different platforms. WorkSphere aims to provide a centralized workspace where organizations can manage projects, teams and tasks efficiently.
 
-## 3. Project Objectives
-- Simplify employee management.
-- Manage projects and teams.
-- Assign and track tasks.
-- Improve team collaboration.
-- Provide a role-based dashboard.
+## 2. Proposed Solution
 
-## 4. User Roles
+WorkSphere is a full-stack web application that helps administrators, managers and employees organize projects, monitor tasks and improve team collaboration.
+
+## 3. User Roles
 
 ### Admin
-- Manage employees.
-- Manage projects.
-- Monitor overall activities.
+- Manage users and roles.
+- Manage projects and teams.
+- Monitor overall organizational progress.
 
 ### Manager
-- Manage team members.
-- Assign tasks.
-- Track project progress.
+- Create and manage projects.
+- Assign tasks to employees.
+- Track task progress.
 
 ### Employee
 - View assigned tasks.
 - Update task status.
-- View project details.
+- Track personal work progress.
 
-## 5. Core Features
-- Login system
-- Employee management
+## 4. Feature List
+
+- Login interface
+- Role-based dashboards
 - Project management
 - Team management
 - Task assignment
-- Kanban board
-- Role-based dashboard
+- Kanban task board
+- Task status tracking
+- Progress overview
+- REST API for task management
+
+## 5. User Stories
+
+- As an Admin, I want to manage users and roles so that I can control workspace access.
+- As an Admin, I want to monitor all projects so that I can understand overall progress.
+- As a Manager, I want to assign tasks so that team members understand their responsibilities.
+- As a Manager, I want to track task status so that I can monitor project progress.
+- As an Employee, I want to view my assigned tasks so that I know what work is pending.
+- As an Employee, I want to update task status so that managers can track my progress.
 
 ## 6. Technology Stack
-- Frontend: React.js
-- Backend: Node.js
-- Database: MySQL
-- Version Control: Git and GitHub
-- API Testing: Postman
 
-## 7. Development Plan
+- Frontend: React.js, Vite, CSS
+- Backend: Node.js, Express.js
+- Data storage for Week 1: In-memory array
+- API testing: Postman
+- Version control: Git and GitHub
 
-### Week 1
-- Project planning
-- Repository setup
-- UI wireframes
-- Database design
-- Basic frontend
-- REST API development
+## 7. Week 1 Deliverables
 
-## 8. Expected Outcome
-A centralized web application that makes employee, project and task management easier and more organized.
+- Project planning document
+- Development tools and GitHub setup
+- Login and role-based dashboard wireframes
+- Database ER diagram
+- Responsive frontend prototype
+- GET and POST task APIs
+
+## 8. Future Scope
+
+- Secure authentication
+- Permanent database integration
+- Role-based authorization
+- Real-time collaboration
+- Advanced reports and notifications
