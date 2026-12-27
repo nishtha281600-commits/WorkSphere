@@ -219,3 +219,145 @@ td:last-child:has(> button:nth-of-type(2))
   > button:active {
   transform: scale(0.97);
 }
+
+/* =================================
+   WorkSphere Modern Authentication
+================================= */
+
+/* Google Button */
+.google-button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid #dce2eb;
+  border-radius: 9px;
+  background: white;
+  color: var(--navy);
+  font-size: 14px;
+  font-weight: 600;
+  margin: 22px 0;
+}
+
+.google-button:hover {
+  background: #f5f7fa;
+  border-color: var(--teal);
+}
+
+.google-icon {
+  font-size: 19px;
+  font-weight: 800;
+  color: #4285f4;
+}
+
+/* Divider */
+.auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--muted);
+  font-size: 12px;
+  margin: 20px 0;
+}
+
+.auth-divider::before,
+.auth-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+}
+
+/* Password Field */
+.password-field {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.password-field input {
+  width: 100%;
+  padding-right: 65px;
+}
+
+/* Show / Hide Password */
+.show-password {
+  position: absolute;
+  right: 12px;
+  border: none;
+  background: transparent;
+  color: var(--teal-dark);
+  font-size: 12px;
+  font-weight: 700;
+  padding: 6px;
+}
+
+.show-password:hover {
+  color: var(--navy);
+}
+
+/* Forgot Password */
+.forgot-row {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 10px;
+}
+
+/* Links */
+.auth-link {
+  border: none;
+  background: transparent;
+  color: var(--teal-dark);
+  font-size: 13px;
+  font-weight: 700;
+  padding: 0;
+}
+
+.auth-link:hover {
+  color: var(--navy);
+  text-decoration: underline;
+}
+
+/* Submit Button */
+.login-form .auth-submit {
+  width: 100%;
+  margin-top: 22px;
+  padding: 15px;
+  border-radius: 9px;
+  font-size: 14px;
+}
+
+/* Login / Signup Switch */
+.login-form .auth-switch {
+  text-align: center;
+  margin-top: 22px;
+  margin-bottom: 12px;
+  font-size: 13px;
+}
+
+/* Messages */
+.login-form .auth-message {
+  color: var(--teal-dark);
+  background: #e8f7f3;
+  border-radius: 8px;
+  padding: 11px;
+  font-size: 13px;
+  margin: 15px 0;
+}
+
+/* Mobile Layout */
+@media (max-width: 600px) {
+  .login-form-section {
+    padding: 25px 20px;
+  }
+
+  .login-form h2 {
+    font-size: 29px;
+  }
+
+  .google-button {
+    margin: 18px 0;
+  }
+}

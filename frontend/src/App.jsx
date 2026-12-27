@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import "./index.css";
 import TeamMembers, { useMembers } from "./TeamMembers";
 import Projects, { useProjects } from "./Projects";
+import Login from "./Login.jsx";
 
 const initialTasks = [
   {
@@ -200,22 +201,26 @@ function App() {
     );
   }, [tasks]);
 
-  function login(e) {
-    e.preventDefault();
-
-    if (email.trim() && password.trim()) {
-      try {
-        sessionStorage.setItem(
-          "worksphere_session",
-          JSON.stringify({ email: email.trim(), role })
-        );
-      } catch {
-        // Login still works, but cannot persist if storage is blocked.
-      }
-      setActivePage("Dashboard");
-      setLoggedIn(true);
+ function login(loginEmail, selectedRole) {
+  if (loginEmail.trim()) {
+    try {
+      sessionStorage.setItem(
+        "worksphere_session",
+        JSON.stringify({
+          email: loginEmail.trim(),
+          role: selectedRole,
+        })
+      );
+    } catch {
+      // Continue without session persistence.
     }
+
+    setEmail(loginEmail.trim());
+    setRole(selectedRole);
+    setActivePage("Dashboard");
+    setLoggedIn(true);
   }
+}
 
   function logout() {
     try {
@@ -354,127 +359,9 @@ function App() {
     return member ? String(member.id) : "";
   }
 
-  if (!loggedIn) {
-    return (
-      <div className="login-page">
-        <section className="login-visual">
-          <div className="brand light-brand">
-            <span className="logo">W</span> WorkSphere.
-          </div>
-
-          <div className="visual-content">
-            <span className="eyebrow">
-              WORK SMARTER. TOGETHER.
-            </span>
-
-            <h1>
-              Great work starts with great teamwork.
-            </h1>
-
-            <p>
-              Organize projects, empower your team and
-              turn everyday tasks into meaningful progress.
-            </p>
-
-            <div className="preview">
-              <div className="preview-header">
-                <span>Project overview</span>
-                <span className="online">● Active</span>
-              </div>
-
-              <div className="preview-task">
-                ✓ Design workspace <span>Done</span>
-              </div>
-
-              <div className="preview-task">
-                ◷ Build dashboard
-                <span>In progress</span>
-              </div>
-
-              <div className="preview-task">
-                ○ Review project <span>To do</span>
-              </div>
-            </div>
-          </div>
-
-          <p className="visual-footer">
-            © 2026 WorkSphere Workspace
-          </p>
-        </section>
-
-        <section className="login-form-section">
-          <form className="login-form" onSubmit={login}>
-            <div className="mobile-brand brand">
-              <span className="logo">W</span> WorkSphere.
-            </div>
-
-            <span className="eyebrow green">
-              YOUR WORKSPACE AWAITS
-            </span>
-
-            <h2>Welcome back!</h2>
-
-            <p>
-              Enter your details to access your workspace.
-            </p>
-
-            <label>Email address</label>
-
-            <input
-              type="email"
-              placeholder="you@company.com"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              required
-            />
-
-            <label>Password</label>
-
-            <input
-              type="password"
-              placeholder="Enter your password"
-              value={password}
-              onChange={(e) =>
-                setPassword(e.target.value)
-              }
-              required
-            />
-
-            <label>Sign in as</label>
-
-            <select
-              value={role}
-              onChange={(e) => setRole(e.target.value)}
-              style={{
-                width: "100%",
-                padding: "12px",
-                border: "1px solid #d1d5db",
-                borderRadius: "8px",
-                marginBottom: "20px",
-                background: "transparent",
-              }}
-            >
-              <option value="Admin">Admin</option>
-              <option value="Manager">Manager</option>
-              <option value="Employee">Employee</option>
-            </select>
-
-            <button
-              className="primary-button"
-              type="submit"
-            >
-              Sign in to WorkSphere →
-            </button>
-
-            <p className="demo-note">
-              Prototype demo: select a role and enter
-              any valid email and password.
-            </p>
-          </form>
-        </section>
-      </div>
-    );
-  }
+if (!loggedIn) {
+  return <Login onLogin={login} />;
+}
 
   const currentRole = roles[role];
 
