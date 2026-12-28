@@ -1,4 +1,20 @@
+
 import { useState } from "react";
+import { signInWithPopup } from "firebase/auth";
+import { auth, googleProvider } from "./firebase";
+
+const AUTH_URL = "http://localhost:5000/api/auth";
+
+const departments = [
+  "Design",
+  "Development",
+  "Documentation",
+  "Human Resources",
+  "Marketing",
+  "Finance",
+  "Operations",
+  "Other",
+];
 
 export default function Login({ onLogin }) {
   const [mode, setMode] = useState("login");
@@ -6,9 +22,11 @@ export default function Login({ onLogin }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
-  const [role, setRole] = useState("Admin");
+  const [role, setRole] = useState("Employee");
+  const [department, setDepartment] = useState("Development");
   const [showPassword, setShowPassword] = useState(false);
   const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
 
   function changeMode(nextMode) {
     setMode(nextMode);
@@ -18,12 +36,70 @@ export default function Login({ onLogin }) {
     setShowPassword(false);
   }
 
-  function handleSubmit(e) {
+  async function handleGoogleLogin() {
+    setMessage("");
+    setBusy(true);
+
+    try {
+      const result = await signInWithPopup(auth, googleProvider);
+      const firebaseUser = result.user;
+
+      const idToken = await firebaseUser.getIdToken();
+
+      const response = await fetch(`${AUTH_URL}/google`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          idToken,
+          role,
+          department,
+          mode,
+        }),
+      });
+
+      const data = await response.json().catch(() => ({}));
+
+      if (!response.ok) {
+        throw new Error(
+          data.message || "Google authentication failed."
+        );
+      }
+
+      if (data.pending) {
+        setMessage(data.message);
+        return;
+      }
+
+      if (data.token && data.user) {
+        onLogin(data);
+      } else {
+        throw new Error("Invalid response received from server.");
+      }
+    } catch (error) {
+      if (error.code === "auth/popup-closed-by-user") {
+        setMessage("Google sign-in was cancelled.");
+      } else if (error.code === "auth/popup-blocked") {
+        setMessage("Please allow popups for localhost and try again.");
+      } else {
+        setMessage(
+          error.message || "Unable to sign in with Google."
+        );
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleSubmit(e) {
     e.preventDefault();
     setMessage("");
 
     if (mode === "forgot") {
-      setMessage("Password reset backend will be connected soon.");
+      setMessage(
+        "Password reset is not enabled yet. Please contact your workspace administrator."
+      );
       return;
     }
 
@@ -38,11 +114,68 @@ export default function Login({ onLogin }) {
         return;
       }
 
-      setMessage("Signup UI is ready. Backend integration is pending.");
-      return;
+      if (!department) {
+        setMessage("Please select your department.");
+        return;
+      }
     }
 
-    onLogin(email, role);
+    setBusy(true);
+
+    try {
+      const endpoint = mode === "signup" ? "/signup" : "/login";
+
+      const payload =
+        mode === "signup"
+          ? {
+              name: name.trim(),
+              email: email.trim(),
+              password,
+              role,
+              department,
+            }
+          : {
+              email: email.trim(),
+              password,
+            };
+
+      const response = await fetch(`${AUTH_URL}${endpoint}`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(payload),
+      });
+
+      const data = await response.json().catch(() => ({}));
+
+      if (!response.ok) {
+        throw new Error(
+          data.message || "Authentication failed. Please try again."
+        );
+      }
+
+      if (mode === "signup") {
+        setMessage(
+          data.message ||
+            "Registration submitted. Wait for Admin approval before signing in."
+        );
+
+        setMode("login");
+        setPassword("");
+        setConfirmPassword("");
+        setName("");
+        setDepartment("Development");
+      } else {
+        onLogin(data);
+      }
+    } catch (error) {
+      setMessage(
+        error.message || "Unable to connect to WorkSphere backend."
+      );
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (
@@ -53,17 +186,11 @@ export default function Login({ onLogin }) {
         </div>
 
         <div className="visual-content">
-          <span className="eyebrow">
-            WORK SMARTER. TOGETHER.
-          </span>
-
-          <h1>
-            Great work starts with great teamwork.
-          </h1>
-
+          <span className="eyebrow">WORK SMARTER. TOGETHER.</span>
+          <h1>Great work starts with great teamwork.</h1>
           <p>
-            Organize projects, empower your team and
-            turn everyday tasks into meaningful progress.
+            Organize projects, empower your team and turn everyday tasks
+            into meaningful progress.
           </p>
 
           <div className="preview">
@@ -71,53 +198,43 @@ export default function Login({ onLogin }) {
               <span>Project overview</span>
               <span className="online">● Active</span>
             </div>
-
             <div className="preview-task">
               ✓ Design workspace <span>Done</span>
             </div>
-
             <div className="preview-task">
               ◷ Build dashboard <span>In progress</span>
             </div>
-
             <div className="preview-task">
               ○ Review project <span>To do</span>
             </div>
           </div>
         </div>
 
-        <p className="visual-footer">
-          © 2026 WorkSphere Workspace
-        </p>
+        <p className="visual-footer">© 2026 WorkSphere Workspace</p>
       </section>
 
       <section className="login-form-section">
-        <form
-          className="login-form"
-          onSubmit={handleSubmit}
-        >
+        <form className="login-form" onSubmit={handleSubmit}>
           <div className="mobile-brand brand">
             <span className="logo">W</span> WorkSphere.
           </div>
 
-          <span className="eyebrow green">
-            YOUR WORKSPACE AWAITS
-          </span>
+          <span className="eyebrow green">YOUR WORKSPACE AWAITS</span>
 
           <h2>
             {mode === "login"
               ? "Welcome back!"
               : mode === "signup"
-              ? "Create an account"
-              : "Forgot password?"}
+                ? "Create an account"
+                : "Forgot password?"}
           </h2>
 
           <p>
             {mode === "login"
               ? "Enter your details to access your workspace."
               : mode === "signup"
-              ? "Start managing your work with WorkSphere."
-              : "Enter your email to request a password reset."}
+                ? "Start managing your work with WorkSphere."
+                : "Password reset is currently handled by your workspace administrator."}
           </p>
 
           {mode !== "forgot" && (
@@ -125,12 +242,11 @@ export default function Login({ onLogin }) {
               <button
                 type="button"
                 className="google-button"
-                onClick={() =>
-                  setMessage("Google authentication will be connected soon.")
-                }
+                onClick={handleGoogleLogin}
+                disabled={busy}
               >
                 <span className="google-icon">G</span>
-                Continue with Google
+                {busy ? "Please wait..." : "Continue with Google"}
               </button>
 
               <div className="auth-divider">
@@ -153,10 +269,7 @@ export default function Login({ onLogin }) {
             </>
           )}
 
-          <label htmlFor="auth-email">
-            Email address
-          </label>
-
+          <label htmlFor="auth-email">Email address</label>
           <input
             id="auth-email"
             type="email"
@@ -169,9 +282,7 @@ export default function Login({ onLogin }) {
 
           {mode !== "forgot" && (
             <>
-              <label htmlFor="auth-password">
-                Password
-              </label>
+              <label htmlFor="auth-password">Password</label>
 
               <div className="password-field">
                 <input
@@ -183,9 +294,7 @@ export default function Login({ onLogin }) {
                       : "Enter your password"
                   }
                   value={password}
-                  onChange={(e) =>
-                    setPassword(e.target.value)
-                  }
+                  onChange={(e) => setPassword(e.target.value)}
                   autoComplete={
                     mode === "signup"
                       ? "new-password"
@@ -197,9 +306,7 @@ export default function Login({ onLogin }) {
                 <button
                   type="button"
                   className="show-password"
-                  onClick={() =>
-                    setShowPassword(!showPassword)
-                  }
+                  onClick={() => setShowPassword(!showPassword)}
                 >
                   {showPassword ? "Hide" : "Show"}
                 </button>
@@ -209,52 +316,59 @@ export default function Login({ onLogin }) {
 
           {mode === "signup" && (
             <>
+              <label htmlFor="auth-role">Register as</label>
+              <select
+                id="auth-role"
+                value={role}
+                onChange={(e) => setRole(e.target.value)}
+              >
+                <option value="Employee">Employee</option>
+                <option value="Manager">Manager</option>
+              </select>
+
+              <label htmlFor="auth-department">Department</label>
+              <select
+                id="auth-department"
+                value={department}
+                onChange={(e) => setDepartment(e.target.value)}
+                required
+              >
+                {departments.map((item) => (
+                  <option key={item} value={item}>
+                    {item}
+                  </option>
+                ))}
+              </select>
+
               <label htmlFor="confirm-password">
                 Confirm password
               </label>
-
               <input
                 id="confirm-password"
                 type={showPassword ? "text" : "password"}
                 placeholder="Re-enter your password"
                 value={confirmPassword}
-                onChange={(e) =>
-                  setConfirmPassword(e.target.value)
-                }
+                onChange={(e) => setConfirmPassword(e.target.value)}
                 autoComplete="new-password"
                 required
               />
+
+              <p className="demo-note">
+                Your account will remain pending until an Admin approves it.
+              </p>
             </>
           )}
 
           {mode === "login" && (
-            <>
-              <div className="forgot-row">
-                <button
-                  type="button"
-                  className="auth-link"
-                  onClick={() => changeMode("forgot")}
-                >
-                  Forgot password?
-                </button>
-              </div>
-
-              <label htmlFor="auth-role">
-                Sign in as (Demo)
-              </label>
-
-              <select
-                id="auth-role"
-                value={role}
-                onChange={(e) =>
-                  setRole(e.target.value)
-                }
+            <div className="forgot-row">
+              <button
+                type="button"
+                className="auth-link"
+                onClick={() => changeMode("forgot")}
               >
-                <option value="Admin">Admin</option>
-                <option value="Manager">Manager</option>
-                <option value="Employee">Employee</option>
-              </select>
-            </>
+                Forgot password?
+              </button>
+            </div>
           )}
 
           {message && (
@@ -266,12 +380,15 @@ export default function Login({ onLogin }) {
           <button
             className="primary-button auth-submit"
             type="submit"
+            disabled={busy}
           >
-            {mode === "login"
-              ? "Sign in to WorkSphere →"
-              : mode === "signup"
-              ? "Create account →"
-              : "Send reset link →"}
+            {busy
+              ? "Please wait..."
+              : mode === "login"
+                ? "Sign in to WorkSphere →"
+                : mode === "signup"
+                  ? "Create account →"
+                  : "Contact administrator"}
           </button>
 
           <p className="auth-switch">
@@ -283,23 +400,12 @@ export default function Login({ onLogin }) {
               type="button"
               className="auth-link"
               onClick={() =>
-                changeMode(
-                  mode === "login" ? "signup" : "login"
-                )
+                changeMode(mode === "login" ? "signup" : "login")
               }
             >
-              {mode === "login"
-                ? "Create account"
-                : "Sign in"}
+              {mode === "login" ? "Create account" : "Sign in"}
             </button>
           </p>
-
-          {mode === "login" && (
-            <p className="demo-note">
-              Demo access: select a role and enter any
-              valid email and password.
-            </p>
-          )}
         </form>
       </section>
     </div>

@@ -3,6 +3,7 @@ import "./index.css";
 import TeamMembers, { useMembers } from "./TeamMembers";
 import Projects, { useProjects } from "./Projects";
 import Login from "./Login.jsx";
+const API_URL = "http://localhost:5000/api/tasks";
 
 const initialTasks = [
   {
@@ -136,14 +137,7 @@ const smallButton = {
 function readSession() {
   try {
     const session = JSON.parse(sessionStorage.getItem("worksphere_session") || "null");
-    if (
-      session &&
-      typeof session.email === "string" &&
-      session.email.trim() &&
-      ["Admin", "Manager", "Employee"].includes(session.role)
-    ) {
-      return session;
-    }
+    if (session && typeof session.token === "string" && session.token) return session;
   } catch {
     // Invalid or unavailable session: show login.
   }
@@ -151,29 +145,23 @@ function readSession() {
 }
 
 function App() {
-  const [session] = useState(readSession);
-  const [loggedIn, setLoggedIn] = useState(Boolean(session));
+  const [session, setSession] = useState(readSession);
+  const [loggedIn, setLoggedIn] = useState(false);
+  const [authChecking, setAuthChecking] = useState(true);
+  const [token, setToken] = useState(session?.token ?? "");
 
   const [members, saveMembers] = useMembers();
   const [projects, saveProjects] = useProjects();
 
-  const [email, setEmail] = useState(session?.email ?? "");
+  const [email, setEmail] = useState(session?.user?.email ?? "");
   const [password, setPassword] = useState("");
-  const [role, setRole] = useState(session?.role ?? "Admin");
+  const [role, setRole] = useState(session?.user?.role ?? "Employee");
   const [activePage, setActivePage] =
     useState("Dashboard");
 
-  const [tasks, setTasks] = useState(() => {
-    try {
-      const saved = localStorage.getItem(
-        "worksphere_tasks"
-      );
-
-      return saved ? JSON.parse(saved) : initialTasks;
-    } catch {
-      return initialTasks;
-    }
-  });
+  const [tasks, setTasks] = useState([]);
+const [loadingTasks, setLoadingTasks] = useState(true);
+const [apiError, setApiError] = useState("");
 
   const [showTaskForm, setShowTaskForm] =
     useState(false);
@@ -194,32 +182,80 @@ function App() {
 
   const [message, setMessage] = useState("");
 
-  useEffect(() => {
-    localStorage.setItem(
-      "worksphere_tasks",
-      JSON.stringify(tasks)
-    );
-  }, [tasks]);
-
- function login(loginEmail, selectedRole) {
-  if (loginEmail.trim()) {
-    try {
-      sessionStorage.setItem(
-        "worksphere_session",
-        JSON.stringify({
-          email: loginEmail.trim(),
-          role: selectedRole,
-        })
-      );
-    } catch {
-      // Continue without session persistence.
+ useEffect(() => {
+  async function verifySession() {
+    if (!session?.token) {
+      setAuthChecking(false);
+      return;
     }
-
-    setEmail(loginEmail.trim());
-    setRole(selectedRole);
-    setActivePage("Dashboard");
-    setLoggedIn(true);
+    try {
+      const response = await fetch("http://localhost:5000/api/auth/me", {
+        headers: { Authorization: `Bearer ${session.token}` },
+      });
+      if (!response.ok) throw new Error("Session expired");
+      const data = await response.json();
+      const nextSession = { token: session.token, user: data.user };
+      setSession(nextSession);
+      setToken(session.token);
+      setEmail(data.user.email);
+      setRole(data.user.role);
+      setLoggedIn(true);
+    } catch {
+      sessionStorage.removeItem("worksphere_session");
+      setSession(null);
+      setToken("");
+      setLoggedIn(false);
+    } finally {
+      setAuthChecking(false);
+    }
   }
+  verifySession();
+}, []);
+
+ useEffect(() => {
+  async function fetchTasks() {
+    try {
+      const response = await fetch(API_URL);
+
+      if (!response.ok) {
+        throw new Error("Failed to fetch tasks");
+      }
+
+      const data = await response.json();
+
+      const formattedTasks = data.map((task) => ({
+        ...task,
+        priority: task.priority || "Medium",
+        user: task.user || "",
+        memberId: task.memberId || null,
+      }));
+
+      setTasks(formattedTasks);
+      setApiError("");
+    } catch (error) {
+      setApiError(
+        "Backend connection failed. Please start the server."
+      );
+    } finally {
+      setLoadingTasks(false);
+    }
+  }
+
+  fetchTasks();
+}, []);
+ function login(authData) {
+  const nextSession = { token: authData.token, user: authData.user };
+  try {
+    sessionStorage.setItem("worksphere_session", JSON.stringify(nextSession));
+  } catch {
+    // The current session can still continue without persistence.
+  }
+  setSession(nextSession);
+  setToken(authData.token);
+  setEmail(authData.user.email);
+  setRole(authData.user.role);
+  setActivePage("Dashboard");
+  setLoggedIn(true);
 }
 
   function logout() {
@@ -229,6 +265,8 @@ function App() {
       // Continue logout even if storage is unavailable.
     }
     setLoggedIn(false);
+    setSession(null);
+    setToken("");
     setPassword("");
     setActivePage("Dashboard");
     setShowTaskForm(false);
@@ -264,57 +302,80 @@ function App() {
     setMessage("");
   }
 
-  function handleSaveTask(e) {
-    e.preventDefault();
+  async function handleSaveTask(e) {
+  e.preventDefault();
 
-    if (!["Admin", "Manager"].includes(role) || !taskTitle.trim()) return;
+  if (!["Admin", "Manager"].includes(role) || !taskTitle.trim()) {
+    return;
+  }
 
-    const selectedMember = members.find(
-      (member) =>
-        String(member.id) === assignedUser
+  const selectedMember = members.find(
+    (member) => String(member.id) === assignedUser
+  );
+
+  const user = selectedMember
+    ? getInitials(selectedMember.name)
+    : "";
+
+  if (editingTask) {
+    setTasks((previous) =>
+      previous.map((task) =>
+        task.id === editingTask.id
+          ? {
+              ...task,
+              title: taskTitle.trim(),
+              status: taskStatus,
+              priority: taskPriority,
+              memberId: selectedMember?.id ?? null,
+              user,
+            }
+          : task
+      )
     );
 
-    const user = selectedMember
-      ? getInitials(selectedMember.name)
-      : "";
+    setMessage("Task updated successfully!");
+    resetTaskForm();
+    return;
+  }
 
-    if (editingTask) {
-      setTasks((previous) =>
-        previous.map((task) =>
-          task.id === editingTask.id
-            ? {
-                ...task,
-                title: taskTitle.trim(),
-                status: taskStatus,
-                priority: taskPriority,
-                memberId: selectedMember?.id ?? null,
-                user,
-              }
-            : task
-        )
-      );
-
-      setMessage("Task updated successfully!");
-    } else {
-      const newTask = {
-        id: Date.now(),
+  try {
+    const response = await fetch(API_URL, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
         title: taskTitle.trim(),
         status: taskStatus,
-        priority: taskPriority,
-        memberId: selectedMember?.id ?? null,
-        user,
-      };
+      }),
+    });
 
-      setTasks((previous) => [
-        ...previous,
-        newTask,
-      ]);
-
-      setMessage("Task added successfully!");
+    if (!response.ok) {
+      throw new Error("Failed to create task");
     }
 
+    const data = await response.json();
+
+    const newTask = {
+      ...data.task,
+      priority: taskPriority,
+      memberId: selectedMember?.id ?? null,
+      user,
+    };
+
+    setTasks((previous) => [
+      ...previous,
+      newTask,
+    ]);
+
+    setMessage("Task added successfully!");
+    setApiError("");
     resetTaskForm();
+
+  } catch (error) {
+    setMessage("Unable to create task. Check backend connection.");
   }
+}
 
   function deleteTask(id) {
     if (!["Admin", "Manager"].includes(role)) return;
@@ -358,6 +419,8 @@ function App() {
     const member = getTaskMember(task);
     return member ? String(member.id) : "";
   }
+
+if (authChecking) return <div style={{ padding: "40px" }}>Checking your WorkSphere session...</div>;
 
 if (!loggedIn) {
   return <Login onLogin={login} />;
@@ -894,6 +957,7 @@ if (!loggedIn) {
             members={members}
             saveMembers={saveMembers}
             canEdit={role === "Admin"}
+            token={token}
           />
         )}
 
