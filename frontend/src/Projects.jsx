@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import "./Projects.css";
-const PROJECTS_API = "http://localhost:5000/api/projects";
+const PROJECTS_API = "/api/projects";
 const emptyProject = {
   name: "",
   description: "",

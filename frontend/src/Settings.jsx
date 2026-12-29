@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import "./Settings.css";
 
-const API_URL = "http://localhost:5000/api/auth/profile";
+const API_URL = "/api/auth/profile";
 
 const departments = [
   "Design",

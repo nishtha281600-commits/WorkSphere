@@ -7,16 +7,20 @@ const { initializeApp, cert } = require("firebase-admin/app");
 const { getAuth } = require("firebase-admin/auth");
 const jwt = require("jsonwebtoken");
 const crypto = require("crypto");
+const fs = require("fs");
+const path = require("path");
 require("dotenv").config();
 
-// Firebase Admin initialization
-const serviceAccount = JSON.parse(
-  process.env.FIREBASE_SERVICE_ACCOUNT
-);
+// Firebase Admin initialization (only needed for Google Sign-In)
+const hasFirebase = Boolean(process.env.FIREBASE_SERVICE_ACCOUNT);
 
-initializeApp({
-  credential: cert(serviceAccount),
-});
+if (hasFirebase) {
+  initializeApp({
+    credential: cert(JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT)),
+  });
+} else {
+  console.warn("FIREBASE_SERVICE_ACCOUNT is not set. Google Sign-In is disabled.");
+}
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -42,10 +46,16 @@ const departments = [
   "Other",
 ];
 
-app.get("/", (_req, res) => {
-  res.send("Welcome to WorkSphere Backend!");
-});
+// Built frontend (created by `npm run build` at the repository root)
+const frontendDist = path.join(__dirname, "../frontend/dist");
 
+if (fs.existsSync(frontendDist)) {
+  app.use(express.static(frontendDist));
+} else {
+  app.get("/", (_req, res) => {
+    res.send("Welcome to WorkSphere Backend!");
+  });
+}
 
 function createToken(user) {
   return jwt.sign(
@@ -368,7 +378,7 @@ const [users] = await db.execute(
    AND status = 'Approved'
    AND role IN (${placeholders})
    LIMIT 1`,
-  [userId, ...allowedRoles]
+  [id, ...allowedRoles]
 );
 
   if (!users.length) {
@@ -723,6 +733,12 @@ app.post("/api/auth/google", async (req, res) => {
   mode,
   requestedManagerId,
 } = req.body || {};
+
+    if (!hasFirebase) {
+      return res.status(503).json({
+        message: "Google Sign-In is not configured.",
+      });
+    }
 
     if (typeof idToken !== "string" || !idToken) {
       return res.status(400).json({
