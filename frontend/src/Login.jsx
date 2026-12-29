@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { signInWithPopup } from "firebase/auth";
 import { auth, googleProvider } from "./firebase";
 
-const AUTH_URL = "http://localhost:5000/api/auth";
+const AUTH_URL = "/api/auth";
 
 const departments = [
   "Design",
@@ -74,6 +74,12 @@ useEffect(() => {
 
   async function handleGoogleLogin() {
     setMessage("");
+
+    if (!auth) {
+      setMessage("Google Sign-In is not configured yet. Use email and password.");
+      return;
+    }
+
     setBusy(true);
 
     try {
@@ -120,7 +126,7 @@ requestedManagerId:
       if (error.code === "auth/popup-closed-by-user") {
         setMessage("Google sign-in was cancelled.");
       } else if (error.code === "auth/popup-blocked") {
-        setMessage("Please allow popups for localhost and try again.");
+        setMessage("Please allow popups for this site and try again.");
       } else {
         setMessage(
           error.message || "Unable to sign in with Google."

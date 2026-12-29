@@ -34,9 +34,9 @@ const emptyForm = {
   department: "",
 };
 
-const ADMIN_URL = "http://localhost:5000/api/admin/users";
-const MANAGER_URL = "http://localhost:5000/api/manager/requests";
-const TEAM_URL = "http://localhost:5000/api/team/members";
+const ADMIN_URL = "/api/admin/users";
+const MANAGER_URL = "/api/manager/requests";
+const TEAM_URL = "/api/team/members";
 
 const departments = [
   "Design",

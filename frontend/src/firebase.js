@@ -9,9 +9,10 @@ const firebaseConfig = {
   appId: import.meta.env.VITE_FIREBASE_APP_ID,
 };
 
-const app = initializeApp(firebaseConfig);
-
-export const auth = getAuth(app);
+// Without the Firebase keys the app still loads; only Google Sign-In is off.
+export const auth = firebaseConfig.apiKey
+  ? getAuth(initializeApp(firebaseConfig))
+  : null;
 
 export const googleProvider = new GoogleAuthProvider();
 

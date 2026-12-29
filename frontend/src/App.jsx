@@ -8,7 +8,7 @@ import Dashboard from "./Dashboard.jsx";
 import TaskModal from "./TaskModal.jsx";
 import "./Tasks.css";
 import Reports from "./Reports.jsx";
-const API_URL = "http://localhost:5000/api/tasks";
+const API_URL = "/api/tasks";
 
 const initialTasks = [
   {
@@ -213,7 +213,7 @@ useEffect(() => {
 
     try {
       const response = await fetch(
-        "http://localhost:5000/api/auth/me",
+        "/api/auth/me",
         {
           headers: {
             Authorization: `Bearer ${session.token}`,
@@ -331,7 +331,7 @@ useEffect(() => {
   async function loadMembers() {
     try {
       const response = await fetch(
-        "http://localhost:5000/api/team/members",
+        "/api/team/members",
         {
           headers: {
             Authorization: `Bearer ${token}`,
@@ -379,7 +379,7 @@ useEffect(() => {
   async function loadProjects() {
     try {
       const response = await fetch(
-        "http://localhost:5000/api/projects",
+        "/api/projects",
         {
           headers: {
             Authorization: `Bearer ${token}`,
