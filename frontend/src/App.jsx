@@ -3,6 +3,11 @@ import "./index.css";
 import TeamMembers, { useMembers } from "./TeamMembers";
 import Projects, { useProjects } from "./Projects";
 import Login from "./Login.jsx";
+import Settings from "./Settings.jsx";
+import Dashboard from "./Dashboard.jsx";
+import TaskModal from "./TaskModal.jsx";
+import "./Tasks.css";
+import Reports from "./Reports.jsx";
 const API_URL = "http://localhost:5000/api/tasks";
 
 const initialTasks = [
@@ -63,6 +68,7 @@ const roles = {
       "Team",
       "Tasks",
       "Reports",
+      "Settings"
     ],
     stats: [
       ["Active projects", 0, "▣", "blue"],
@@ -80,6 +86,7 @@ const roles = {
       "Team",
       "Tasks",
       "Reports",
+      "Settings"
     ],
     stats: [
       ["Managed projects", 0, "▣", "blue"],
@@ -91,22 +98,29 @@ const roles = {
 
   Employee: {
     subtitle: "Stay focused on your assigned work.",
-    navigation: ["Dashboard", "Projects", "Tasks"],
+    navigation: [
+        "Dashboard",
+        "Projects",
+        "Tasks",
+        "Settings",
+],
     stats: [
       ["My projects", 0, "▣", "blue"],
       ["Pending tasks", 0, "◷", "orange"],
       ["Completed tasks", 0, "✓", "green-bg"],
     ],
     board: "My tasks",
+
   },
 };
 
 const icons = {
-  Dashboard: "▦",
-  Projects: "◫",
-  Team: "♙",
-  Tasks: "☷",
-  Reports: "▤",
+  Dashboard: "📊",
+  Projects: "📁",
+  Team: "👥",
+  Tasks: "📋",
+  Reports: "📈",
+  Settings: "⚙️",
 };
 
 function getInitials(name = "") {
@@ -146,6 +160,7 @@ function readSession() {
 
 function App() {
   const [session, setSession] = useState(readSession);
+  const [modalProjectTeam, setModalProjectTeam] = useState([]);
   const [loggedIn, setLoggedIn] = useState(false);
   const [authChecking, setAuthChecking] = useState(true);
   const [token, setToken] = useState(session?.token ?? "");
@@ -165,6 +180,8 @@ const [apiError, setApiError] = useState("");
 
   const [showTaskForm, setShowTaskForm] =
     useState(false);
+    const [showTaskModal, setShowTaskModal] = useState(false);
+
 
   const [editingTask, setEditingTask] =
     useState(null);
@@ -175,74 +192,222 @@ const [apiError, setApiError] = useState("");
   const [taskStatus, setTaskStatus] = useState("To Do");
   const [assignedUser, setAssignedUser] =
     useState("");
+    const [selectedProject, setSelectedProject] = useState("");
 
   const [search, setSearch] = useState("");
   const [priorityFilter, setPriorityFilter] =
     useState("All");
+    const [projectFilter, setProjectFilter] = useState("All");
 
   const [message, setMessage] = useState("");
 
- useEffect(() => {
+ // Verify saved login session
+useEffect(() => {
+  const controller = new AbortController();
+
   async function verifySession() {
     if (!session?.token) {
       setAuthChecking(false);
       return;
     }
+
     try {
-      const response = await fetch("http://localhost:5000/api/auth/me", {
-        headers: { Authorization: `Bearer ${session.token}` },
-      });
-      if (!response.ok) throw new Error("Session expired");
+      const response = await fetch(
+        "http://localhost:5000/api/auth/me",
+        {
+          headers: {
+            Authorization: `Bearer ${session.token}`,
+          },
+          signal: controller.signal,
+        }
+      );
+
+      if (!response.ok) {
+        throw new Error("Session expired");
+      }
+
       const data = await response.json();
-      const nextSession = { token: session.token, user: data.user };
+
+      if (controller.signal.aborted) return;
+
+      const nextSession = {
+        token: session.token,
+        user: data.user,
+      };
+
       setSession(nextSession);
       setToken(session.token);
       setEmail(data.user.email);
       setRole(data.user.role);
       setLoggedIn(true);
+
     } catch {
+      if (controller.signal.aborted) return;
+
       sessionStorage.removeItem("worksphere_session");
       setSession(null);
       setToken("");
       setLoggedIn(false);
+
     } finally {
-      setAuthChecking(false);
+      if (!controller.signal.aborted) {
+        setAuthChecking(false);
+      }
     }
   }
+
   verifySession();
+
+  return () => controller.abort();
 }, []);
 
- useEffect(() => {
+
+// Fetch tasks from backend
+useEffect(() => {
+  if (!token || !loggedIn) {
+    setTasks([]);
+    setLoadingTasks(false);
+    return;
+  }
+
+  const controller = new AbortController();
+
   async function fetchTasks() {
+    setLoadingTasks(true);
+    setApiError("");
+
     try {
-      const response = await fetch(API_URL);
+      const response = await fetch(API_URL, {
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+        signal: controller.signal,
+      });
 
       if (!response.ok) {
-        throw new Error("Failed to fetch tasks");
+        throw new Error(`Unable to load tasks (${response.status})`);
       }
 
       const data = await response.json();
+
+      if (!Array.isArray(data)) {
+        throw new Error("Invalid task response");
+      }
+
+      if (controller.signal.aborted) return;
 
       const formattedTasks = data.map((task) => ({
         ...task,
         priority: task.priority || "Medium",
         user: task.user || "",
-        memberId: task.memberId || null,
+        memberId: task.memberId ?? null,
       }));
 
       setTasks(formattedTasks);
       setApiError("");
+
     } catch (error) {
-      setApiError(
-        "Backend connection failed. Please start the server."
-      );
+      if (controller.signal.aborted) return;
+
+      setApiError(error.message || "Unable to load tasks.");
+
     } finally {
-      setLoadingTasks(false);
+      if (!controller.signal.aborted) {
+        setLoadingTasks(false);
+      }
     }
   }
 
   fetchTasks();
-}, []);
+
+  return () => controller.abort();
+}, [token, loggedIn]);
+// Load approved team members after login
+useEffect(() => {
+  if (!token || !loggedIn) return;
+
+  const controller = new AbortController();
+
+  async function loadMembers() {
+    try {
+      const response = await fetch(
+        "http://localhost:5000/api/team/members",
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+          signal: controller.signal,
+        }
+      );
+
+      if (!response.ok) {
+        throw new Error("Unable to load team members");
+      }
+
+      const data = await response.json();
+
+      if (controller.signal.aborted) return;
+
+      const databaseMembers = (data.users || []).map((user) => ({
+        id: `db-${user.id}`,
+        name: user.name,
+        email: user.email,
+        role: user.role,
+        department: user.department || "Not assigned",
+        source: "database",
+      }));
+
+      saveMembers(databaseMembers);
+
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      console.error("Team loading error:", error.message);
+    }
+  }
+
+  loadMembers();
+
+  return () => controller.abort();
+}, [token, loggedIn]);
+
+// Load projects automatically after login
+useEffect(() => {
+  if (!token || !loggedIn) return;
+
+  const controller = new AbortController();
+
+  async function loadProjects() {
+    try {
+      const response = await fetch(
+        "http://localhost:5000/api/projects",
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+          signal: controller.signal,
+        }
+      );
+
+      if (!response.ok) {
+        throw new Error("Unable to load projects");
+      }
+
+      const data = await response.json();
+
+      if (controller.signal.aborted) return;
+
+      saveProjects(data);
+
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      console.error("Projects loading error:", error.message);
+    }
+  }
+
+  loadProjects();
+
+  return () => controller.abort();
+}, [token, loggedIn]);
  function login(authData) {
   const nextSession = { token: authData.token, user: authData.user };
   try {
@@ -257,51 +422,112 @@ const [apiError, setApiError] = useState("");
   setActivePage("Dashboard");
   setLoggedIn(true);
 }
+   function handleProfileUpdated(updatedUser) {
+  const nextSession = {
+    ...session,
+    user: updatedUser,
+  };
 
-  function logout() {
-    try {
-      sessionStorage.removeItem("worksphere_session");
-    } catch {
-      // Continue logout even if storage is unavailable.
-    }
-    setLoggedIn(false);
-    setSession(null);
-    setToken("");
-    setPassword("");
-    setActivePage("Dashboard");
-    setShowTaskForm(false);
-    setEditingTask(null);
+  setSession(nextSession);
+
+  try {
+    sessionStorage.setItem(
+      "worksphere_session",
+      JSON.stringify(nextSession)
+    );
+  } catch {
+    // Continue without session persistence.
   }
+}
+  function logout() {
+  try {
+    sessionStorage.removeItem("worksphere_session");
+  } catch {
+    // Continue logout even if storage is unavailable.
+  }
+
+  setLoggedIn(false);
+  setSession(null);
+  setToken("");
+  setEmail("");
+  setRole("Employee");
+  setPassword("");
+
+  // Clear user-specific data
+  setTasks([]);
+  saveProjects([]);
+  saveMembers([]);
+
+  // Reset filters and messages
+  setSearch("");
+  setPriorityFilter("All");
+  setProjectFilter("All");
+  setApiError("");
+  setMessage("");
+  setLoadingTasks(false);
+
+  // Reset navigation and task form
+  setActivePage("Dashboard");
+  resetTaskForm();
+}
 
   function resetTaskForm() {
     setTaskTitle("");
     setTaskPriority("Medium");
     setTaskStatus("To Do");
     setAssignedUser("");
+    setSelectedProject("");
     setEditingTask(null);
     setShowTaskForm(false);
   }
 
   function openAddTask() {
-    setEditingTask(null);
-    setTaskTitle("");
-    setTaskPriority("Medium");
-    setTaskStatus("To Do");
-    setAssignedUser("");
-    setShowTaskForm(true);
-    setMessage("");
-  }
+  setEditingTask(null);
+  setTaskTitle("");
+  setTaskPriority("Medium");
+  setTaskStatus("To Do");
+  setAssignedUser("");
+  setSelectedProject("");
 
-  function openEditTask(task) {
-    setEditingTask(task);
-    setTaskTitle(task.title);
-    setTaskPriority(task.priority);
-    setTaskStatus(task.status);
-    setAssignedUser(getAssignmentValue(task));
-    setShowTaskForm(true);
-    setMessage("");
-  }
+  setShowTaskForm(false);
+  setShowTaskModal(true);
+  setMessage("");
+}
+ function openProjectTaskForm(projectId) {
+  openAddTask();
+  setSelectedProject(String(projectId));
+  setShowTaskForm(false);
+  setShowTaskModal(true);
+}
 
+function openProjectTaskEditor(task) {
+  openEditTask(task);
+  setShowTaskForm(false);
+  setShowTaskModal(true);
+}
+function closeTaskModal() {
+  setShowTaskModal(false);
+  resetTaskForm();
+}
+
+
+ function openEditTask(task) {
+  setEditingTask(task);
+  setTaskTitle(task.title);
+  setTaskPriority(task.priority);
+  setTaskStatus(task.status);
+  setAssignedUser(getAssignmentValue(task));
+
+  setSelectedProject(
+    task.projectId != null
+      ? String(task.projectId)
+      : ""
+  );
+
+  setShowTaskForm(false);
+  setShowTaskModal(true);
+  setMessage("");
+}
   async function handleSaveTask(e) {
   e.preventDefault();
 
@@ -316,8 +542,32 @@ const [apiError, setApiError] = useState("");
   const user = selectedMember
     ? getInitials(selectedMember.name)
     : "";
+  const databaseMemberId =
+  selectedMember?.source === "database"
+    ? Number(String(selectedMember.id).replace("db-", ""))
+    : null;
 
-  if (editingTask) {
+if (editingTask) {
+  try {
+    const response = await fetch(`${API_URL}/${editingTask.id}`, {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+     body: JSON.stringify({
+  title: taskTitle.trim(),
+  status: taskStatus,
+  priority: taskPriority,
+  memberId: databaseMemberId,
+  projectId: selectedProject ? Number(selectedProject) : null,
+}),
+    });
+
+    if (!response.ok) {
+      throw new Error("Failed to update task");
+    }
+
     setTasks((previous) =>
       previous.map((task) =>
         task.id === editingTask.id
@@ -326,8 +576,8 @@ const [apiError, setApiError] = useState("");
               title: taskTitle.trim(),
               status: taskStatus,
               priority: taskPriority,
-              memberId: selectedMember?.id ?? null,
-              user,
+              memberId: databaseMemberId,
+              projectId: selectedProject ? Number(selectedProject) : null,
             }
           : task
       )
@@ -335,20 +585,29 @@ const [apiError, setApiError] = useState("");
 
     setMessage("Task updated successfully!");
     resetTaskForm();
-    return;
+    setShowTaskModal(false);
+  } catch (error) {
+    setMessage("Unable to update task.");
   }
+
+  return;
+}
 
   try {
     const response = await fetch(API_URL, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        title: taskTitle.trim(),
-        status: taskStatus,
-      }),
-    });
+  method: "POST",
+  headers: {
+    "Content-Type": "application/json",
+    Authorization: `Bearer ${token}`,
+  },
+  body: JSON.stringify({
+    title: taskTitle.trim(),
+    status: taskStatus,
+    priority: taskPriority,
+    memberId: databaseMemberId,
+    projectId: selectedProject ? Number(selectedProject) : null,
+  }),
+});
 
     if (!response.ok) {
       throw new Error("Failed to create task");
@@ -357,11 +616,11 @@ const [apiError, setApiError] = useState("");
     const data = await response.json();
 
     const newTask = {
-      ...data.task,
-      priority: taskPriority,
-      memberId: selectedMember?.id ?? null,
-      user,
-    };
+  ...data.task,
+  priority: taskPriority,
+  memberId: databaseMemberId,
+  user,
+};
 
     setTasks((previous) => [
       ...previous,
@@ -371,19 +630,33 @@ const [apiError, setApiError] = useState("");
     setMessage("Task added successfully!");
     setApiError("");
     resetTaskForm();
+    setShowTaskModal(false);
 
   } catch (error) {
     setMessage("Unable to create task. Check backend connection.");
   }
 }
 
-  function deleteTask(id) {
-    if (!["Admin", "Manager"].includes(role)) return;
-    const confirmed = window.confirm(
-      "Are you sure you want to delete this task?"
-    );
+  async function deleteTask(id) {
+  if (!["Admin", "Manager"].includes(role)) return;
 
-    if (!confirmed) return;
+  const confirmed = window.confirm(
+    "Are you sure you want to delete this task?"
+  );
+
+  if (!confirmed) return;
+
+  try {
+    const response = await fetch(`${API_URL}/${id}`, {
+      method: "DELETE",
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+    });
+
+    if (!response.ok) {
+      throw new Error("Failed to delete task");
+    }
 
     setTasks((previous) =>
       previous.filter((task) => task.id !== id)
@@ -394,31 +667,69 @@ const [apiError, setApiError] = useState("");
     }
 
     setMessage("Task deleted successfully!");
+  } catch (error) {
+    setMessage("Unable to delete task. Please try again.");
   }
+}
+  async function updateEmployeeTaskStatus(taskId, newStatus) {
+  if (role !== "Employee") return;
 
-  function getTaskMember(task) {
-    const member = members.find(
-      (item) =>
-        String(item.id) === String(task.memberId)
-    );
+  try {
+    const response = await fetch(`${API_URL}/${taskId}/status`, {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        status: newStatus,
+      }),
+    });
 
-    if (member) return member;
+    const data = await response.json();
 
-    // Compatibility with existing initials-based tasks
-    if (!task.memberId && task.user) {
-      return members.find(
-        (item) =>
-          getInitials(item.name) === task.user
-      );
+    if (!response.ok) {
+      throw new Error(data.message || "Failed to update task status");
     }
 
-    return null;
+    setTasks((previous) =>
+      previous.map((task) =>
+        task.id === taskId
+          ? { ...task, status: newStatus }
+          : task
+      )
+    );
+
+    setMessage("Task status updated successfully!");
+  } catch (error) {
+    setMessage(error.message);
+  }
+}
+  function getTaskMember(task) {
+  if (task.memberId != null) {
+    const member = members.find(
+      (item) =>
+        item.source === "database" &&
+        String(item.id) === `db-${task.memberId}`
+    );
+
+    return member || null;
   }
 
-  function getAssignmentValue(task) {
-    const member = getTaskMember(task);
-    return member ? String(member.id) : "";
+  // Compatibility with older demo tasks
+  if (task.user) {
+    return members.find(
+      (item) => getInitials(item.name) === task.user
+    ) || null;
   }
+
+  return null;
+}
+
+  function getAssignmentValue(task) {
+  const member = getTaskMember(task);
+  return member ? String(member.id) : "";
+}
 
 if (authChecking) return <div style={{ padding: "40px" }}>Checking your WorkSphere session...</div>;
 
@@ -437,27 +748,22 @@ if (!loggedIn) {
       email.trim().toLowerCase()
   );
 
-  const visibleTasks =
-    role === "Employee"
-      ? currentMember
-        ? tasks.filter(
-            (task) =>
-              getAssignmentValue(task) ===
-              String(currentMember.id)
-          )
-        : []
-      : tasks;
+  const visibleTasks = tasks;
 
   const filteredTasks = visibleTasks.filter((task) => {
     const matchesSearch = task.title
-      .toLowerCase()
-      .includes(search.toLowerCase());
+  .toLowerCase()
+  .includes(search.toLowerCase());
 
-    const matchesPriority =
-      priorityFilter === "All" ||
-      task.priority === priorityFilter;
+const matchesPriority =
+  priorityFilter === "All" ||
+  task.priority === priorityFilter;
 
-    return matchesSearch && matchesPriority;
+const matchesProject =
+  projectFilter === "All" ||
+  String(task.projectId) === projectFilter;
+
+return matchesSearch && matchesPriority && matchesProject;
   });
 
   const completedCount = visibleTasks.filter(
@@ -470,45 +776,80 @@ if (!loggedIn) {
 
   const openCount = pendingCount;
 
-  function getStatValue(label, defaultValue) {
-    if (label === "Active projects") {
-      return projects.filter(
-        (project) =>
-          project.status === "In Progress"
-      ).length;
-    }
+ function getStatValue(label, defaultValue) {
+  const approvedMembers = members.filter(
+    (member) => member.source === "database"
+  );
 
-    if (
-      label === "Total members" ||
-      label === "Team members"
-    ) {
-      return members.length;
-    }
-
-    if (label === "Completed tasks") {
-      return completedCount;
-    }
-
-    if (label === "Pending tasks") {
-      return pendingCount;
-    }
-
-    if (label === "Open tasks") {
-      return openCount;
-    }
-
-    if (
-      label === "Managed projects" ||
-      label === "My projects"
-    ) {
-      return "—";
-    }
-
-    return defaultValue;
+  if (label === "Active projects") {
+    return projects.filter(
+      (project) => project.status === "In Progress"
+    ).length;
   }
+
+  if (label === "Total members") {
+    return approvedMembers.length;
+  }
+
+  if (label === "Team members") {
+    const managerProjectIds = new Set(
+      projects.map((project) => String(project.id))
+    );
+
+    const assignedMemberIds = new Set(
+      tasks
+        .filter(
+          (task) =>
+            task.projectId != null &&
+            managerProjectIds.has(String(task.projectId)) &&
+            task.memberId != null
+        )
+        .map((task) => String(task.memberId))
+    );
+
+    return assignedMemberIds.size;
+  }
+
+  if (label === "Completed tasks") {
+    return completedCount;
+  }
+
+  if (label === "Pending tasks" || label === "Open tasks") {
+    return pendingCount;
+  }
+
+  if (label === "Managed projects") {
+    return projects.length;
+  }
+
+  if (label === "My projects") {
+    return projects.length;
+  }
+
+  return defaultValue;
+}
 
   return (
     <div className="dashboard-layout">
+      <TaskModal
+  isOpen={showTaskModal}
+  editingTask={editingTask}
+  taskTitle={taskTitle}
+  setTaskTitle={setTaskTitle}
+  taskStatus={taskStatus}
+  setTaskStatus={setTaskStatus}
+  taskPriority={taskPriority}
+  setTaskPriority={setTaskPriority}
+  assignedUser={assignedUser}
+  setAssignedUser={setAssignedUser}
+  selectedProject={selectedProject}
+  setSelectedProject={setSelectedProject}
+  members={members}
+  projects={projects}
+  onSave={handleSaveTask}
+  onClose={closeTaskModal}
+  projectTeam={modalProjectTeam}
+/>
       <aside className="sidebar">
         <div className="brand">
           <span className="logo">W</span> WorkSphere.
@@ -524,12 +865,15 @@ if (!loggedIn) {
               activePage === name ? "active" : ""
             }`}
             onClick={() => {
-              setActivePage(name);
-              setSearch("");
-              setPriorityFilter("All");
-              resetTaskForm();
-              setMessage("");
-            }}
+  console.log("Sidebar clicked:", name);
+
+  setActivePage(name);
+  setSearch("");
+  setPriorityFilter("All");
+  setProjectFilter("All");
+  resetTaskForm();
+  setMessage("");
+}}
           >
             <span>{icons[name]}</span> {name}
           </button>
@@ -558,8 +902,16 @@ if (!loggedIn) {
       </aside>
 
       <main className="main-content">
-        <header className="topbar">
-          <div>
+        
+{activePage !== "Dashboard" &&
+  activePage !== "Tasks" &&
+  activePage !== "Reports" &&
+  activePage !== "Settings" && 
+  activePage !== "Projects" &&
+  activePage !== "Team" && (
+    <header className="topbar">
+
+              <div>
             <p className="breadcrumb">
               Workspace / {activePage}
             </p>
@@ -581,45 +933,37 @@ if (!loggedIn) {
               : "EM"}
           </div>
         </header>
+)}
 
         {activePage === "Dashboard" && (
-          <section className="stats">
-            {currentRole.stats.map(
-              ([label, value, icon, color]) => (
-                <article
-                  className="stat-card"
-                  key={label}
-                >
-                  <span
-                    className={`stat-icon ${color}`}
-                  >
-                    {icon}
-                  </span>
+  <Dashboard
+    role={role}
+    user={session?.user}
+    tasks={visibleTasks}
+    projects={projects}
+    members={members}
+    onNavigate={(page) => {
+      setActivePage(page);
+      setMessage("");
+    }}
+  />
+)}
 
-                  <p>{label}</p>
+        {
+          activePage === "Tasks" && (
+          <section className="board-section tasks-page">
+            <div className="board-header tasks-hero">
+  <div className="tasks-hero-content">
+    <span className="tasks-eyebrow">
+      TASK WORKSPACE
+    </span>
 
-                  <h2>
-                    {getStatValue(label, value)}
-                  </h2>
+    <h2>✨ Manage Your Tasks</h2>
 
-                  <small>{role} overview</small>
-                </article>
-              )
-            )}
-          </section>
-        )}
-
-        {(activePage === "Dashboard" ||
-          activePage === "Tasks") && (
-          <section className="board-section">
-            <div className="board-header">
-              <div>
-                <h2>{currentRole.board}</h2>
-
-                <p>
-                  Track your progress at a glance.
-                </p>
-              </div>
+    <p>
+      Organize, prioritize and track your team's work.
+    </p>
+  </div>
 
               <div
                 style={{
@@ -691,21 +1035,64 @@ if (!loggedIn) {
                       </option>
                     ))}
                   </select>
+                  <select
+  value={projectFilter}
+  onChange={(e) => setProjectFilter(e.target.value)}
+  style={inputStyle}
+>
+  <option value="All">All Projects</option>
+
+  {projects.map((project) => (
+    <option key={project.id} value={String(project.id)}>
+      {project.name}
+    </option>
+  ))}
+</select>
                 </div>
 
-                <div
-                  style={{
-                    display: "flex",
-                    gap: "10px",
-                    flexWrap: "wrap",
-                    marginBottom: "20px",
-                    fontSize: "13px",
-                  }}
-                >
-                  <span>Total: {visibleTasks.length}</span>
-                  <span>Open: {openCount}</span>
-                  <span>Done: {completedCount}</span>
-                </div>
+                <div className="task-stats-grid">
+
+  <div className="task-stat-card">
+    <div className="task-stat-icon total-icon">📋</div>
+    <div>
+      <p>Total Tasks</p>
+      <h3>{visibleTasks.length}</h3>
+    </div>
+  </div>
+
+  <div className="task-stat-card">
+    <div className="task-stat-icon todo-icon">📝</div>
+    <div>
+      <p>To Do</p>
+      <h3>
+        {visibleTasks.filter(
+          (task) => task.status === "To Do"
+        ).length}
+      </h3>
+    </div>
+  </div>
+
+  <div className="task-stat-card">
+    <div className="task-stat-icon progress-icon">⏳</div>
+    <div>
+      <p>In Progress</p>
+      <h3>
+        {visibleTasks.filter(
+          (task) => task.status === "In Progress"
+        ).length}
+      </h3>
+    </div>
+  </div>
+
+  <div className="task-stat-card">
+    <div className="task-stat-icon done-icon">✅</div>
+    <div>
+      <p>Completed</p>
+      <h3>{completedCount}</h3>
+    </div>
+  </div>
+
+</div>
               </>
             )}
 
@@ -720,112 +1107,6 @@ if (!loggedIn) {
               </p>
             )}
 
-            {showTaskForm &&
-              activePage === "Tasks" &&
-              canManageTasks && (
-                <form
-                  onSubmit={handleSaveTask}
-                  style={{
-                    display: "flex",
-                    gap: "10px",
-                    flexWrap: "wrap",
-                    padding: "15px",
-                    border: "1px solid #d1d5db",
-                    borderRadius: "10px",
-                    marginBottom: "20px",
-                  }}
-                >
-                  <h3 style={{ width: "100%" }}>
-                    {editingTask
-                      ? "Edit Task"
-                      : "Create New Task"}
-                  </h3>
-
-                  <input
-                    placeholder="Enter task name"
-                    value={taskTitle}
-                    onChange={(e) =>
-                      setTaskTitle(e.target.value)
-                    }
-                    style={{
-                      ...inputStyle,
-                      flex: 1,
-                      minWidth: "180px",
-                    }}
-                    required
-                  />
-
-                  <select
-                    aria-label="Task status"
-                    value={taskStatus}
-                    onChange={(e) => setTaskStatus(e.target.value)}
-                    style={inputStyle}
-                  >
-                    {columns.map((status) => (
-                      <option key={status} value={status}>
-                        {status}
-                      </option>
-                    ))}
-                  </select>
-
-                  <select
-                    aria-label="Task priority"
-                    value={taskPriority}
-                    onChange={(e) =>
-                      setTaskPriority(e.target.value)
-                    }
-                    style={inputStyle}
-                  >
-                    {priorities.map((priority) => (
-                      <option
-                        key={priority}
-                        value={priority}
-                      >
-                        {priority} Priority
-                      </option>
-                    ))}
-                  </select>
-
-                  <select
-                    value={assignedUser}
-                    onChange={(e) =>
-                      setAssignedUser(e.target.value)
-                    }
-                    style={inputStyle}
-                  >
-                    <option value="">
-                      Unassigned
-                    </option>
-
-                    {members.map((member) => (
-                      <option
-                        key={member.id}
-                        value={String(member.id)}
-                      >
-                        {member.name}
-                      </option>
-                    ))}
-                  </select>
-
-                  <button
-                    type="submit"
-                    className="primary-button"
-                  >
-                    {editingTask
-                      ? "Update Task"
-                      : "Save Task"}
-                  </button>
-
-                  <button
-                    type="button"
-                    style={smallButton}
-                    onClick={resetTaskForm}
-                  >
-                    Cancel
-                  </button>
-                </form>
-              )}
-
             {role === "Employee" &&
               !currentMember && (
                 <p style={{ marginBottom: "15px" }}>
@@ -834,238 +1115,179 @@ if (!loggedIn) {
                 </p>
               )}
 
-            <div className="kanban">
-              {columns.map((column, index) => {
-                const columnTasks = filteredTasks.filter(
-                  (task) => task.status === column
-                );
+<div className="tasks-table-wrapper">
+  <table className="tasks-table">
+    <thead>
+      <tr>
+        <th>Task Name</th>
+        <th>Assigned To</th>
+        <th>Project</th>
+        <th>Priority</th>
+        <th>Status</th>
+        <th>Actions</th>
+      </tr>
+    </thead>
 
-                return (
-                  <div
-                    className="column"
-                    key={column}
+    <tbody>
+      {filteredTasks.map((task) => {
+        const member = getTaskMember(task);
+
+        const project = projects.find(
+          (item) =>
+            String(item.id) === String(task.projectId)
+        );
+
+        return (
+          <tr key={task.id}>
+            <td>
+  <div className="task-name-cell">
+    <span className="task-name-avatar">
+      {task.title?.trim().charAt(0).toUpperCase() || "T"}
+    </span>
+
+    <strong>{task.title}</strong>
+  </div>
+</td>
+
+            <td>
+              {member?.name || "Unassigned"}
+            </td>
+
+            <td>
+              {project?.name || "No Project"}
+            </td>
+
+            <td>
+              <span
+                className={`task-table-priority ${
+                  (task.priority || "Medium").toLowerCase()
+                }`}
+              >
+                {task.priority || "Medium"}
+              </span>
+            </td>
+
+            <td>
+              {role === "Employee" ? (
+                <select
+                  className="task-table-status-select"
+                  value={task.status}
+                  onChange={(e) =>
+                    updateEmployeeTaskStatus(
+                      task.id,
+                      e.target.value
+                    )
+                  }
+                >
+                  {columns.map((status) => (
+                    <option key={status} value={status}>
+                      {status}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <span
+                  className={`task-table-status ${
+                    task.status === "Done"
+                      ? "done"
+                      : task.status === "In Progress"
+                      ? "progress"
+                      : "todo"
+                  }`}
+                >
+                  {task.status}
+                </span>
+              )}
+            </td>
+
+            <td>
+              {canManageTasks ? (
+                <div className="task-table-actions">
+                  <button
+                    type="button"
+                    className="task-table-edit"
+                    onClick={() => openEditTask(task)}
                   >
-                    <div className="column-header">
-                      <div>
-                        <span
-                          className={`status-dot dot-${index}`}
-                        />
+                    Edit
+                  </button>
 
-                        <strong>{column}</strong>
-                      </div>
+                  <button
+                    type="button"
+                    className="task-table-delete"
+                    onClick={() => deleteTask(task.id)}
+                  >
+                    Delete
+                  </button>
+                </div>
+              ) : (
+                <span className="task-table-view-only">
+                  Update status
+                </span>
+              )}
+            </td>
+          </tr>
+        );
+      })}
+    </tbody>
+  </table>
 
-                      <span className="count">
-                        {columnTasks.length}
-                      </span>
-                    </div>
-
-                    {columnTasks.length === 0 && (
-                      <p
-                        style={{
-                          fontSize: "13px",
-                          opacity: 0.6,
-                          padding: "10px",
-                        }}
-                      >
-                        No tasks
-                      </p>
-                    )}
-
-                    {columnTasks.map((task) => {
-                      const member = getTaskMember(task);
-
-                      return (
-                        <article
-                          className="task-card"
-                          key={task.id}
-                        >
-                          <h3>{task.title}</h3>
-
-                          <p>
-                            {member
-                              ? member.name
-                              : "Unassigned"}
-                          </p>
-
-                          <p style={{ fontSize: "13px", marginTop: "8px" }}>
-                            Status: {task.status}
-                          </p>
-
-                          {activePage === "Tasks" && canManageTasks && (
-                            <div
-                              style={{
-                                display: "flex",
-                                gap: "8px",
-                                marginTop: "10px",
-                              }}
-                            >
-                              <button
-                                type="button"
-                                style={smallButton}
-                                onClick={() => openEditTask(task)}
-                              >
-                                Edit
-                              </button>
-
-                              <button
-                                type="button"
-                                style={{ ...smallButton, color: "#dc2626" }}
-                                onClick={() => deleteTask(task.id)}
-                              >
-                                Delete
-                              </button>
-                            </div>
-                          )}
-
-                          <div
-                            className="task-footer"
-                            style={{ marginTop: "12px" }}
-                          >
-                            <span
-                              className={`priority ${task.priority.toLowerCase()}`}
-                            >
-                              {task.priority}
-                            </span>
-
-                            <span className="task-avatar">
-                              {member
-                                ? getInitials(member.name)
-                                : "—"}
-                            </span>
-                          </div>
-                        </article>
-                      );
-                    })}
-                  </div>
-                );
-              })}
-            </div>
+  {filteredTasks.length === 0 && (
+    <div className="tasks-table-empty">
+      ✨ No tasks found.
+    </div>
+  )}
+</div>
           </section>
         )}
 
         {activePage === "Projects" && (
-          <Projects
-            projects={projects}
-            saveProjects={saveProjects}
-            members={members}
-            canEdit={role === "Admin"}
-          />
-        )}
+  <Projects
+    projects={projects}
+    saveProjects={saveProjects}
+    members={members}
+    tasks={tasks}
+    canEdit={role === "Admin"}
+    canManageTasks={canManageTasks}
+    role={role}
+    token={token}
+    onAddTask={openProjectTaskForm}
+    onEditTask={openProjectTaskEditor}
+    onDeleteTask={deleteTask}
+    onUpdateTaskStatus={updateEmployeeTaskStatus}
+    onProjectTeamChange={setModalProjectTeam}
+  />
+)}
+
 
         {activePage === "Team" && (
-          <TeamMembers
-            members={members}
-            saveMembers={saveMembers}
-            canEdit={role === "Admin"}
-            token={token}
-          />
-        )}
+  <TeamMembers
+    members={members}
+    saveMembers={saveMembers}
+    canEdit={role === "Admin"}
+    role={role}
+    token={token}
+    projects={projects}
+  />
+)}
 
+         {activePage === "Settings" && (
+  <Settings
+    user={session?.user}
+  token={token}
+  onProfileUpdated={handleProfileUpdated}
+  onLogout={logout}
+  
+  />
+)}
         {activePage === "Reports" && (
-          <section className="board-section">
-            <div className="board-header">
-              <div>
-                <h2>Reports</h2>
-                <p>Track task completion.</p>
-              </div>
-            </div>
-
-            <section className="stats">
-              {columns.map((status) => (
-                <article
-                  className="stat-card"
-                  key={status}
-                >
-                  <p>{status}</p>
-
-                  <h2>
-                    {
-                      visibleTasks.filter(
-                        (task) =>
-                          task.status === status
-                      ).length
-                    }
-                  </h2>
-                </article>
-              ))}
-            </section>
-
-            <div
-              style={{
-                marginTop: "25px",
-                padding: "20px",
-                border: "1px solid #d1d5db",
-                borderRadius: "12px",
-              }}
-            >
-              <h3>Task Completion Rate</h3>
-
-              <h1 style={{ margin: "15px 0" }}>
-                {visibleTasks.length
-                  ? Math.round(
-                      (completedCount /
-                        visibleTasks.length) *
-                        100
-                    )
-                  : 0}
-                %
-              </h1>
-
-              <div
-                style={{
-                  height: "12px",
-                  background: "#e5e7eb",
-                  borderRadius: "20px",
-                  overflow: "hidden",
-                }}
-              >
-                <div
-                  style={{
-                    height: "100%",
-                    width: `${
-                      visibleTasks.length
-                        ? (completedCount /
-                            visibleTasks.length) *
-                          100
-                        : 0
-                    }%`,
-                    background: "#16a34a",
-                    borderRadius: "20px",
-                  }}
-                />
-              </div>
-
-              <p style={{ marginTop: "12px" }}>
-                {completedCount} of{" "}
-                {visibleTasks.length} tasks completed
-              </p>
-            </div>
-
-            <h3 style={{ marginTop: "25px" }}>
-              Tasks by Priority
-            </h3>
-
-            <section className="stats">
-              {priorities.map((priority) => (
-                <article
-                  className="stat-card"
-                  key={priority}
-                >
-                  <p>{priority} Priority</p>
-
-                  <h2>
-                    {
-                      visibleTasks.filter(
-                        (task) =>
-                          task.priority === priority
-                      ).length
-                    }
-                  </h2>
-                </article>
-              ))}
-            </section>
-          </section>
-        )}
+  <Reports
+    tasks={visibleTasks}
+    projects={projects}
+    role={role}
+    loading={loadingTasks}
+    error={apiError}
+  />
+)}
 
         <footer>
           WorkSphere © 2026 · Internship Prototype

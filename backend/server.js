@@ -28,11 +28,6 @@ if (!JWT_SECRET || JWT_SECRET.length < 32) {
 app.use(cors());
 app.use(express.json({ limit: "20kb" }));
 
-let tasks = [
-  { id: 1, title: "Design login page", status: "To Do" },
-  { id: 2, title: "Build task API", status: "In Progress" },
-  { id: 3, title: "Database design", status: "Done" },
-];
 
 const departments = [
   "Design",
@@ -49,32 +44,6 @@ app.get("/", (_req, res) => {
   res.send("Welcome to WorkSphere Backend!");
 });
 
-app.get("/api/tasks", (_req, res) => {
-  res.status(200).json(tasks);
-});
-
-app.post("/api/tasks", (req, res) => {
-  const { title, status = "To Do" } = req.body || {};
-
-  if (typeof title !== "string" || !title.trim()) {
-    return res.status(400).json({
-      message: "Task title is required.",
-    });
-  }
-
-  const newTask = {
-    id: Date.now(),
-    title: title.trim(),
-    status,
-  };
-
-  tasks.push(newTask);
-
-  return res.status(201).json({
-    message: "Task created successfully.",
-    task: newTask,
-  });
-});
 
 function createToken(user) {
   return jwt.sign(
@@ -141,17 +110,492 @@ function requireAdmin(req, res, next) {
 
   return next();
 }
+// Task management permissions
+function requireTaskManager(req, res, next) {
+  if (!["Admin", "Manager"].includes(req.user.role)) {
+    return res.status(403).json({
+      message: "Only Admin or Manager can manage tasks.",
+    });
+  }
+
+  next();
+}
+async function canManageProject(user, projectId) {
+  if (user.role === "Admin") return true;
+
+  if (user.role !== "Manager") return false;
+
+  const id = Number(projectId);
+
+  if (!Number.isSafeInteger(id) || id <= 0) {
+    return false;
+  }
+
+  const [rows] = await db.execute(
+    `SELECT id FROM projects
+     WHERE id = ? AND manager_id = ?
+     LIMIT 1`,
+    [id, user.id]
+  );
+
+  return rows.length > 0;
+}
+async function isProjectMember(projectId, userId) {
+  const [rows] = await db.execute(
+    `SELECT 1
+     FROM project_members
+     WHERE project_id = ?
+     AND user_id = ?
+     LIMIT 1`,
+    [projectId, userId]
+  );
+
+  return rows.length > 0;
+}
+// GET tasks
+app.get("/api/tasks", authenticate, async (req, res) => {
+  try {
+    let query = `
+      SELECT
+        id, title, description, status, priority,
+        assigned_to AS memberId,
+        project_id AS projectId,
+        deadline, created_at
+      FROM tasks
+    `;
+
+    const params = [];
+
+   if (req.user.role === "Employee") {
+  query += " WHERE assigned_to = ?";
+  params.push(req.user.id);
+} else if (req.user.role === "Manager") {
+  query += `
+    WHERE project_id IN (
+      SELECT id FROM projects
+      WHERE manager_id = ?
+    )
+  `;
+  params.push(req.user.id);
+} else if (req.user.role !== "Admin") {
+  return res.status(403).json({
+    message: "Access denied."
+  });
+}
+
+    query += " ORDER BY created_at DESC, id DESC";
+
+    const [rows] = await db.execute(query, params);
+
+    res.json(rows);
+  } catch (error) {
+    console.error("Fetch tasks error:", error.message);
+    res.status(500).json({
+      message: "Could not load tasks.",
+    });
+  }
+});
+
+// CREATE task
+app.post(
+  "/api/tasks",
+  authenticate,
+  requireTaskManager,
+  
+  async (req, res) => {
+    try {
+      const {
+        title,
+        description = "",
+        status = "To Do",
+        priority = "Medium",
+        memberId = null,
+        projectId = null,
+        deadline = null,
+      } = req.body || {};
+      // Managers can create tasks only in their own projects.
+if (req.user.role === "Manager") {
+  const allowed = await canManageProject(req.user, projectId);
+
+  if (!allowed) {
+    return res.status(403).json({
+      message: "You can create tasks only in your managed projects.",
+    });
+  }
+}
+
+      if (typeof title !== "string" || !title.trim()) {
+        return res.status(400).json({
+          message: "Task title is required.",
+        });
+      }
+
+      if (!["To Do", "In Progress", "Done"].includes(status)) {
+        return res.status(400).json({
+          message: "Invalid task status.",
+        });
+      }
+
+      if (!["Low", "Medium", "High"].includes(priority)) {
+        return res.status(400).json({
+          message: "Invalid task priority.",
+        });
+      }
+
+// Validate task title length
+if (title.trim().length > 150) {
+  return res.status(400).json({
+    message: "Task title cannot exceed 150 characters.",
+  });
+}if (memberId != null) {
+  if (projectId == null) {
+    return res.status(400).json({
+      message: "A project is required when assigning a member.",
+    });
+  }
+
+  const allowed = await isProjectMember(projectId, memberId);
+
+  if (!allowed) {
+    return res.status(403).json({
+      message: "Selected member is not part of this project.",
+    });
+  }
+}
+
+      const [result] = await db.execute(
+        
+        `INSERT INTO tasks
+        (title, description, status, priority,
+         assigned_to, project_id, created_by, deadline)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          title.trim(),
+          description,
+          status,
+          priority,
+          memberId,
+          projectId,
+          req.user.id,
+          deadline,
+        ]
+      );
+
+      res.status(201).json({
+        message: "Task created successfully.",
+        task: {
+          id: result.insertId,
+          title: title.trim(),
+          description,
+          status,
+          priority,
+          memberId,
+          projectId,
+          deadline,
+        },
+      });
+    } catch (error) {
+      console.error("Create task error:", error.message);
+      res.status(500).json({
+        message: "Could not create task.",
+      });
+    }
+  }
+);
+
+// UPDATE task
+app.patch(
+  "/api/tasks/:id",
+  authenticate,
+  requireTaskManager,
+  async (req, res) => {
+    try {
+      const taskId = Number(req.params.id);
+      const { title, status, priority, memberId, projectId } = req.body;
+
+      if (!Number.isInteger(taskId) || taskId <= 0) {
+        return res.status(400).json({
+          message: "Invalid task ID.",
+        });
+      }
+
+      if (typeof title !== "string" || !title.trim()) {
+        return res.status(400).json({
+          message: "Task title is required.",
+        });
+      }
+
+      if (!["To Do", "In Progress", "Done"].includes(status)) {
+        return res.status(400).json({
+          message: "Invalid task status.",
+        });
+      }
+
+      if (!["Low", "Medium", "High"].includes(priority)) {
+        return res.status(400).json({
+          message: "Invalid priority.",
+        });
+      }
+     // Validate task title length
+if (title.trim().length > 150) {
+  return res.status(400).json({
+    message: "Task title cannot exceed 150 characters.",
+  });
+}
+
+// Validate assigned member
+if (memberId != null) {
+  const id = Number(memberId);
+
+  if (!Number.isSafeInteger(id) || id <= 0) {
+    return res.status(400).json({
+      message: "Invalid assigned member.",
+    });
+  }
+
+  const allowedRoles =
+  req.user.role === "Admin"
+    ? ["Employee", "Manager"]
+    : ["Employee"];
+
+const placeholders = allowedRoles.map(() => "?").join(", ");
+
+const [users] = await db.execute(
+  `SELECT id FROM users
+   WHERE id = ?
+   AND status = 'Approved'
+   AND role IN (${placeholders})
+   LIMIT 1`,
+  [userId, ...allowedRoles]
+);
+
+  if (!users.length) {
+    return res.status(400).json({
+      message: "Assigned member does not exist or is not approved.",
+    });
+  }
+}
+
+// Validate project
+if (projectId != null) {
+  const id = Number(projectId);
+
+  if (!Number.isSafeInteger(id) || id <= 0) {
+    return res.status(400).json({
+      message: "Invalid project.",
+    });
+  }
+
+  const [projectRows] = await db.execute(
+    "SELECT id FROM projects WHERE id = ? LIMIT 1",
+    [id]
+  );
+
+  if (!projectRows.length) {
+    return res.status(400).json({
+      message: "Selected project does not exist.",
+    });
+  }
+}
+     // Check whether the Manager owns the task's existing project.
+if (req.user.role === "Manager") {
+  const [taskRows] = await db.execute(
+    `SELECT project_id
+     FROM tasks
+     WHERE id = ?
+     LIMIT 1`,
+    [taskId]
+  );
+
+  if (!taskRows.length) {
+    return res.status(404).json({
+      message: "Task not found.",
+    });
+  }
+
+  const canEditCurrentProject = await canManageProject(
+    req.user,
+    taskRows[0].project_id
+  );
+
+  const canAssignNewProject = await canManageProject(
+    req.user,
+    projectId
+  );
+
+  if (!canEditCurrentProject || !canAssignNewProject) {
+    return res.status(403).json({
+      message: "You can edit tasks only within your managed projects.",
+    });
+  }
+}
+if (memberId != null) {
+  if (projectId == null) {
+    return res.status(400).json({
+      message: "A project is required when assigning a member.",
+    });
+  }
+
+  const allowed = await isProjectMember(projectId, memberId);
+
+  if (!allowed) {
+    return res.status(403).json({
+      message: "Selected member is not part of this project.",
+    });
+  }
+}
+// Update the task
+const [result] = await db.execute(
+  `UPDATE tasks
+   SET title = ?, status = ?, priority = ?,
+       assigned_to = ?, project_id = ?
+   WHERE id = ?`,
+  [
+    title.trim(),
+    status,
+    priority,
+    memberId ?? null,
+    projectId ?? null,
+    taskId,
+  ]
+);
+
+      if (!result.affectedRows) {
+        return res.status(404).json({
+          message: "Task not found.",
+        });
+      }
+
+      res.json({
+        message: "Task updated successfully.",
+      });
+    } catch (error) {
+      console.error("Update task error:", error.message);
+      res.status(500).json({
+        message: "Could not update task.",
+      });
+    }
+  }
+);
+// Employee: update only their assigned task's status
+app.patch("/api/tasks/:id/status", authenticate, async (req, res) => {
+  try {
+    const taskId = Number(req.params.id);
+    const { status } = req.body || {};
+
+    if (req.user.role !== "Employee") {
+      return res.status(403).json({
+        message: "Only employees can update their task status here.",
+      });
+    }
+
+    if (!Number.isSafeInteger(taskId) || taskId <= 0) {
+      return res.status(400).json({
+        message: "Invalid task ID.",
+      });
+    }
+
+    if (!["To Do", "In Progress", "Done"].includes(status)) {
+      return res.status(400).json({
+        message: "Invalid task status.",
+      });
+    }
+
+    const [result] = await db.execute(
+      `UPDATE tasks
+       SET status = ?
+       WHERE id = ?
+       AND assigned_to = ?`,
+      [status, taskId, req.user.id]
+    );
+
+    if (!result.affectedRows) {
+      return res.status(404).json({
+        message: "Task not found or not assigned to you.",
+      });
+    }
+
+    return res.json({
+      message: "Task status updated successfully.",
+    });
+  } catch (error) {
+    console.error("Employee task status error:", error.message);
+
+    return res.status(500).json({
+      message: "Could not update task status.",
+    });
+  }
+});
+
+// DELETE task
+app.delete(
+  "/api/tasks/:id",
+  authenticate,
+  requireTaskManager,
+  async (req, res) => {
+    try {
+      const taskId = Number(req.params.id);
+
+      if (!Number.isInteger(taskId) || taskId <= 0) {
+        return res.status(400).json({
+          message: "Invalid task ID.",
+        });
+      }
+
+      const [result] = await db.execute(
+        "DELETE FROM tasks WHERE id = ?",
+        [taskId]
+      );
+
+      if (!result.affectedRows) {
+        return res.status(404).json({
+          message: "Task not found.",
+        });
+      }
+
+      res.json({
+        message: "Task deleted successfully.",
+      });
+    } catch (error) {
+      console.error("Delete task error:", error.message);
+      res.status(500).json({
+        message: "Could not delete task.",
+      });
+    }
+  }
+);
+// Public list of managers for employee registration
+app.get("/api/auth/managers", async (_req, res) => {
+  try {
+    const [rows] = await db.execute(
+      `SELECT id, name, department
+       FROM users
+       WHERE role = 'Manager'
+       AND status = 'Approved'
+       ORDER BY name ASC`
+    );
+
+    return res.json({ managers: rows });
+  } catch (error) {
+    console.error("Load managers error:", error.message);
+
+    return res.status(500).json({
+      message: "Could not load managers.",
+    });
+  }
+});
 
 // Signup
 app.post("/api/auth/signup", async (req, res) => {
   try {
-    const {
-      name,
-      email,
-      password,
-      role,
-      department,
-    } = req.body || {};
+const {
+  name,
+  email,
+  password,
+  role,
+  department,
+  requestedManagerId,
+} = req.body || {};
 
     if (
       typeof name !== "string" ||
@@ -193,21 +637,53 @@ app.post("/api/auth/signup", async (req, res) => {
         message: "Password must contain 8 to 72 characters.",
       });
     }
+let managerId = null;
 
+if (role === "Employee" && requestedManagerId != null) {
+  managerId = Number(requestedManagerId);
+
+  if (!Number.isSafeInteger(managerId) || managerId <= 0) {
+    return res.status(400).json({
+      message: "Please select a valid manager.",
+    });
+  }
+
+  const [managers] = await db.execute(
+    `SELECT id FROM users
+     WHERE id = ?
+     AND role = 'Manager'
+     AND status = 'Approved'
+     LIMIT 1`,
+    [managerId]
+  );
+
+  if (!managers.length) {
+    return res.status(400).json({
+      message: "Selected manager is unavailable.",
+    });
+  }
+}
+console.log("Signup manager debug:", {
+  role,
+  requestedManagerId,
+  managerId,
+});
     const hashedPassword = await bcrypt.hash(password, 12);
 
-    const [result] = await db.execute(
-      `INSERT INTO users
-       (name, email, password, role, department, status)
-       VALUES (?, ?, ?, ?, ?, 'Pending')`,
-      [
-        name.trim(),
-        normalizedEmail,
-        hashedPassword,
-        role,
-        department.trim(),
-      ]
-    );
+   const [result] = await db.execute(
+  `INSERT INTO users
+   (name, email, password, role, department,
+    status, requested_manager_id)
+   VALUES (?, ?, ?, ?, ?, 'Pending', ?)`,
+  [
+    name.trim(),
+    normalizedEmail,
+    hashedPassword,
+    role,
+    department.trim(),
+    managerId,
+  ]
+);
 
     return res.status(201).json({
       message: "Registration successful! Your account is awaiting Admin approval.",
@@ -238,7 +714,13 @@ app.post("/api/auth/signup", async (req, res) => {
 // Google Sign-In
 app.post("/api/auth/google", async (req, res) => {
   try {
-    const { idToken, role, department, mode } = req.body || {};
+    const {
+  idToken,
+  role,
+  department,
+  mode,
+  requestedManagerId,
+} = req.body || {};
 
     if (typeof idToken !== "string" || !idToken) {
       return res.status(400).json({
@@ -320,20 +802,48 @@ const decodedToken = await getAuth().verifyIdToken(idToken);
 
     // Generate an unusable random password hash for Google-only users
     const randomPassword = crypto.randomBytes(32).toString("hex");
+    let managerId = null;
+
+if (role === "Employee" && requestedManagerId != null) {
+  managerId = Number(requestedManagerId);
+
+  if (!Number.isSafeInteger(managerId) || managerId <= 0) {
+    return res.status(400).json({
+      message: "Please select a valid manager.",
+    });
+  }
+
+  const [managers] = await db.execute(
+    `SELECT id FROM users
+     WHERE id = ?
+     AND role = 'Manager'
+     AND status = 'Approved'
+     LIMIT 1`,
+    [managerId]
+  );
+
+  if (!managers.length) {
+    return res.status(400).json({
+      message: "Selected manager is unavailable.",
+    });
+  }
+}
     const hashedPassword = await bcrypt.hash(randomPassword, 12);
 
     const [result] = await db.execute(
-      `INSERT INTO users
-       (name, email, password, role, department, status)
-       VALUES (?, ?, ?, ?, ?, 'Pending')`,
-      [
-        name,
-        normalizedEmail,
-        hashedPassword,
-        role,
-        department,
-      ]
-    );
+  `INSERT INTO users
+   (name, email, password, role, department,
+    status, requested_manager_id)
+   VALUES (?, ?, ?, ?, ?, 'Pending', ?)`,
+  [
+    name,
+    normalizedEmail,
+    hashedPassword,
+    role,
+    department,
+    managerId,
+  ]
+);
 
     return res.status(201).json({
       pending: true,
@@ -432,7 +942,59 @@ app.post("/api/auth/login", async (req, res) => {
     });
   }
 });
+  // Update current user's profile
+app.patch("/api/auth/profile", authenticate, async (req, res) => {
+  try {
+    const { name, department } = req.body || {};
 
+    if (typeof name !== "string" || !name.trim()) {
+      return res.status(400).json({
+        message: "Name is required.",
+      });
+    }
+
+    if (name.trim().length > 100) {
+      return res.status(400).json({
+        message: "Name must be under 100 characters.",
+      });
+    }
+    const validDepartment =
+  typeof department === "string" &&
+  (
+    departments.includes(department.trim()) ||
+    (req.user.role === "Admin" &&
+      department.trim() === "Not assigned")
+  );
+
+if (!validDepartment) {
+  return res.status(400).json({
+    message: "Please select a valid department.",
+  });
+}
+
+    await db.execute(
+  "UPDATE users SET name = ?, department = ? WHERE id = ?",
+  [name.trim(), department.trim(), req.user.id]
+);
+
+    const [rows] = await db.execute(
+      `SELECT id, name, email, role, department, status
+       FROM users WHERE id = ? LIMIT 1`,
+      [req.user.id]
+    );
+
+    return res.json({
+      message: "Profile updated successfully.",
+      user: publicUser(rows[0]),
+    });
+  } catch (error) {
+    console.error("Profile update error:", error.message);
+
+    return res.status(500).json({
+      message: "Could not update profile.",
+    });
+  }
+});
 // Current user
 app.get("/api/auth/me", authenticate, (req, res) => {
   res.json({
@@ -441,24 +1003,48 @@ app.get("/api/auth/me", authenticate, (req, res) => {
 });
 
 // Approved team members
-app.get("/api/team/members", authenticate, async (_req, res) => {
+// Role-based approved team members
+app.get("/api/team/members", authenticate, async (req, res) => {
   try {
-    const [rows] = await db.execute(
-      `SELECT id, name, email, role, department
-       FROM users
-       WHERE status = 'Approved'
-       AND role IN ('Employee', 'Manager')
-       ORDER BY created_at DESC`
-    );
+    let query = `
+      SELECT DISTINCT
+        u.id, u.name, u.email, u.role, u.department
+      FROM users u
+    `;
 
-    return res.json({
-      users: rows,
-    });
+    const params = [];
+
+    if (req.user.role === "Admin") {
+      query += `
+        WHERE u.status = 'Approved'
+        AND u.role IN ('Employee', 'Manager')
+      `;
+    } else if (req.user.role === "Manager") {
+      query += `
+        JOIN project_members pm ON pm.user_id = u.id
+        JOIN projects p ON p.id = pm.project_id
+        WHERE u.status = 'Approved'
+        AND u.role = 'Employee'
+        AND p.manager_id = ?
+      `;
+
+      params.push(req.user.id);
+    } else {
+      return res.status(403).json({
+        message: "Team access is not available for this role.",
+      });
+    }
+
+    query += " ORDER BY u.name ASC";
+
+    const [rows] = await db.execute(query, params);
+
+    return res.json({ users: rows });
   } catch (error) {
     console.error("Team members error:", error.message);
 
     return res.status(500).json({
-      message: "Could not load approved team members.",
+      message: "Could not load team members.",
     });
   }
 });
@@ -703,7 +1289,559 @@ app.patch(
     }
   }
 );
+app.get(
+  "/api/manager/requests",
+  authenticate,
+  async (req, res) => {
+    if (req.user.role !== "Manager") {
+      return res.status(403).json({
+        message: "Manager access required.",
+      });
+    }
 
+    try {
+      const [rows] = await db.execute(
+        `SELECT id, name, email, role, department, created_at
+         FROM users
+         WHERE status = 'Pending'
+         AND role = 'Employee'
+         AND requested_manager_id = ?
+         ORDER BY created_at DESC`,
+        [req.user.id]
+      );
+
+      res.json({ users: rows });
+    } catch (error) {
+      console.error("Manager requests error:", error.message);
+      res.status(500).json({
+        message: "Could not load registration requests.",
+      });
+    }
+  }
+);app.patch(
+  "/api/manager/requests/:id/:action",
+  authenticate,
+  async (req, res) => {
+    if (req.user.role !== "Manager") {
+      return res.status(403).json({
+        message: "Manager access required.",
+      });
+    }
+
+    const userId = Number(req.params.id);
+    const action = req.params.action;
+
+    if (!Number.isSafeInteger(userId) || userId <= 0) {
+      return res.status(400).json({
+        message: "Invalid user ID.",
+      });
+    }
+
+    if (!["approve", "reject"].includes(action)) {
+      return res.status(400).json({
+        message: "Invalid action.",
+      });
+    }
+
+    const status =
+      action === "approve" ? "Approved" : "Rejected";
+
+    try {
+      const [result] = await db.execute(
+        `UPDATE users
+         SET status = ?
+         WHERE id = ?
+         AND status = 'Pending'
+         AND role = 'Employee'
+         AND requested_manager_id = ?`,
+        [status, userId, req.user.id]
+      );
+
+      if (!result.affectedRows) {
+        return res.status(404).json({
+          message: "Request not found or already processed.",
+        });
+      }
+
+      res.json({
+        message: `Registration ${status.toLowerCase()} successfully.`,
+      });
+    } catch (error) {
+      console.error("Manager approval error:", error.message);
+      res.status(500).json({
+        message: "Could not update registration.",
+      });
+    }
+  }
+);
+// ================= PROJECT APIs =================
+const projectStatuses = ["Planned", "In Progress", "Completed"];
+
+function isValidDate(value) {
+  if (typeof value !== "string") return false;
+
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+
+  const date = new Date(`${value}T00:00:00Z`);
+
+  return (
+    !Number.isNaN(date.getTime()) &&
+    date.toISOString().slice(0, 10) === value
+  );
+}
+
+async function validateProjectData(data) {
+  const {
+    name,
+    description = "",
+    managerId,
+    startDate,
+    deadline,
+    status = "Planned",
+  } = data || {};
+
+  if (typeof name !== "string" || !name.trim() || name.trim().length > 150) {
+    return "Project name must contain 1 to 150 characters.";
+  }
+
+  if (typeof description !== "string" || description.length > 2000) {
+    return "Project description cannot exceed 2000 characters.";
+  }
+
+  if (!isValidDate(startDate) || !isValidDate(deadline)) {
+    return "Please enter valid project dates.";
+  }
+
+  if (deadline < startDate) {
+    return "Deadline cannot be before start date.";
+  }
+
+  if (!projectStatuses.includes(status)) {
+    return "Invalid project status.";
+  }
+
+  const id = Number(managerId);
+
+  if (!Number.isSafeInteger(id) || id <= 0) {
+    return "Please select a valid project manager.";
+  }
+
+  const [managers] = await db.execute(
+    `SELECT id FROM users
+     WHERE id = ?
+     AND role = 'Manager'
+     AND status = 'Approved'
+     LIMIT 1`,
+    [id]
+  );
+
+  if (!managers.length) {
+    return "Selected manager does not exist or is not approved.";
+  }
+
+  return null;
+}
+
+// GET all projects
+app.get("/api/projects", authenticate, async (req, res) => {
+  try {
+    let where = "";
+    const params = [];
+
+    if (req.user.role === "Manager") {
+      where = "WHERE p.manager_id = ?";
+      params.push(req.user.id);
+    } else if (req.user.role === "Employee") {
+      where = `
+        WHERE EXISTS (
+          SELECT 1 FROM tasks assigned
+          WHERE assigned.project_id = p.id
+          AND assigned.assigned_to = ?
+        )
+      `;
+      params.push(req.user.id);
+    } else if (req.user.role !== "Admin") {
+      return res.status(403).json({ message: "Access denied." });
+    }
+
+    const [rows] = await db.execute(`
+      SELECT
+        p.id, p.name, p.description,
+        p.manager_id AS managerId,
+        u.name AS manager,
+        DATE_FORMAT(p.start_date, '%Y-%m-%d') AS startDate,
+        DATE_FORMAT(p.deadline, '%Y-%m-%d') AS deadline,
+        p.status,
+        (SELECT COUNT(*) FROM tasks t
+         WHERE t.project_id = p.id) AS totalTasks,
+        (SELECT COUNT(*) FROM tasks t
+         WHERE t.project_id = p.id
+         AND t.status = 'Done') AS completedTasks
+      FROM projects p
+      LEFT JOIN users u ON p.manager_id = u.id
+      ${where}
+      ORDER BY p.created_at DESC, p.id DESC
+    `, params);
+
+    return res.json(rows);
+  } catch (error) {
+    console.error("Fetch projects error:", error.message);
+    return res.status(500).json({
+      message: "Could not load projects."
+    });
+  }
+});
+
+// CREATE project (Admin only)
+app.post(
+  "/api/projects",
+  authenticate,
+  requireAdmin,
+  async (req, res) => {
+    try {
+      const {
+        name,
+        description,
+        managerId,
+        startDate,
+        deadline,
+        status = "Planned",
+      } = req.body;
+
+      if (!name?.trim() || !startDate || !deadline) {
+        return res.status(400).json({
+          message: "Name, start date and deadline are required.",
+        });
+      }
+
+      if (deadline < startDate) {
+        return res.status(400).json({
+          message: "Deadline cannot be before start date.",
+        });
+      }
+      const validationError = await validateProjectData(req.body);
+
+if (validationError) {
+  return res.status(400).json({
+    message: validationError,
+  });
+}
+
+if (validationError) {
+  return res.status(400).json({
+    message: validationError,
+  });
+}
+
+      const [result] = await db.execute(
+        `INSERT INTO projects
+        (name, description, manager_id, start_date,
+         deadline, status, created_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [
+          name.trim(),
+          description || "",
+          managerId || null,
+          startDate,
+          deadline,
+          status,
+          req.user.id,
+        ]
+      );
+
+      res.status(201).json({
+        message: "Project created successfully.",
+        project: {
+          id: result.insertId,
+          name: name.trim(),
+          description,
+          managerId,
+          startDate,
+          deadline,
+          status,
+        },
+      });
+    } catch (error) {
+      console.error("Create project error:", error.message);
+      res.status(500).json({
+        message: "Could not create project.",
+      });
+    }
+  }
+);
+
+// UPDATE project (Admin only)
+app.patch(
+  "/api/projects/:id",
+  authenticate,
+  requireAdmin,
+  async (req, res) => {
+    try {
+      const projectId = Number(req.params.id);
+
+      const {
+        name,
+        description,
+        managerId,
+        startDate,
+        deadline,
+        status,
+      } = req.body;
+
+      if (!Number.isInteger(projectId) || projectId <= 0) {
+        return res.status(400).json({
+          message: "Invalid project ID.",
+        });
+      }
+
+      if (!name?.trim() || !startDate || !deadline) {
+        return res.status(400).json({
+          message: "Required fields missing.",
+        });
+      }
+
+      if (deadline < startDate) {
+        return res.status(400).json({
+          message: "Invalid project dates.",
+        });
+      }
+      const validationError = await validateProjectData(req.body);
+
+if (validationError) {
+  return res.status(400).json({
+    message: validationError,
+  });
+}
+
+      const [result] = await db.execute(
+        `UPDATE projects
+         SET name = ?, description = ?, manager_id = ?,
+             start_date = ?, deadline = ?, status = ?
+         WHERE id = ?`,
+        [
+          name.trim(),
+          description || "",
+          managerId || null,
+          startDate,
+          deadline,
+          status,
+          projectId,
+        ]
+      );
+
+      if (!result.affectedRows) {
+        return res.status(404).json({
+          message: "Project not found.",
+        });
+      }
+
+      res.json({
+        message: "Project updated successfully.",
+      });
+    } catch (error) {
+      console.error("Update project error:", error.message);
+      res.status(500).json({
+        message: "Could not update project.",
+      });
+    }
+  }
+);
+
+// DELETE project (Admin only)
+app.delete(
+  "/api/projects/:id",
+  authenticate,
+  requireAdmin,
+  async (req, res) => {
+    try {
+      const projectId = Number(req.params.id);
+
+      if (!Number.isInteger(projectId) || projectId <= 0) {
+        return res.status(400).json({
+          message: "Invalid project ID.",
+        });
+      }
+
+      const [result] = await db.execute(
+        "DELETE FROM projects WHERE id = ?",
+        [projectId]
+      );
+
+      if (!result.affectedRows) {
+        return res.status(404).json({
+          message: "Project not found.",
+        });
+      }
+
+      res.json({
+        message: "Project deleted successfully.",
+      });
+    } catch (error) {
+      console.error("Delete project error:", error.message);
+      res.status(500).json({
+        message: "Could not delete project.",
+      });
+    }
+  }
+);
+app.get("/api/projects/:id/members", authenticate, async (req, res) => {
+  try {
+    const projectId = Number(req.params.id);
+
+    if (!Number.isSafeInteger(projectId) || projectId <= 0) {
+      return res.status(400).json({ message: "Invalid project ID." });
+    }
+
+    const [projects] = await db.execute(
+      "SELECT id, manager_id FROM projects WHERE id = ? LIMIT 1",
+      [projectId]
+    );
+
+    if (!projects.length) {
+      return res.status(404).json({ message: "Project not found." });
+    }
+
+    let allowed = req.user.role === "Admin";
+
+    if (req.user.role === "Manager") {
+      allowed = projects[0].manager_id === req.user.id;
+    }
+
+    if (req.user.role === "Employee") {
+      const [access] = await db.execute(
+        `SELECT 1 FROM project_members
+         WHERE project_id = ? AND user_id = ? LIMIT 1`,
+        [projectId, req.user.id]
+      );
+      allowed = access.length > 0;
+    }
+
+    if (!allowed) {
+      return res.status(403).json({ message: "Access denied." });
+    }
+
+    const [rows] = await db.execute(
+      `SELECT u.id, u.name, u.email, u.role, u.department
+       FROM project_members pm
+       JOIN users u ON u.id = pm.user_id
+       WHERE pm.project_id = ? AND u.status = 'Approved'
+       ORDER BY u.name`,
+      [projectId]
+    );
+
+    return res.json({ members: rows });
+  } catch (error) {
+    console.error("Project members error:", error.message);
+    return res.status(500).json({ message: "Could not load project members." });
+  }
+});
+app.post("/api/projects/:id/members", authenticate, async (req, res) => {
+  try {
+    const projectId = Number(req.params.id);
+    const userId = Number(req.body?.userId);
+
+    if (
+      !Number.isSafeInteger(projectId) || projectId <= 0 ||
+      !Number.isSafeInteger(userId) || userId <= 0
+    ) {
+      return res.status(400).json({ message: "Invalid project or user ID." });
+    }
+
+    const allowed = await canManageProject(req.user, projectId);
+
+    if (!allowed) {
+      return res.status(403).json({
+        message: "You cannot manage this project's members.",
+      });
+    }
+    // Managers can remove employees only
+if (req.user.role === "Manager") {
+  const [users] = await db.execute(
+    `SELECT role FROM users WHERE id = ? LIMIT 1`,
+    [userId]
+  );
+
+  if (!users.length || users[0].role !== "Employee") {
+    return res.status(403).json({
+      message: "Managers can remove only employees.",
+    });
+  }
+}
+
+    const [users] = await db.execute(
+      `SELECT id FROM users
+       WHERE id = ? AND status = 'Approved'
+       AND role IN ('Employee', 'Manager')
+       LIMIT 1`,
+      [userId]
+    );
+
+    if (!users.length) {
+      return res.status(404).json({
+        message: "Approved member not found.",
+      });
+    }
+
+    await db.execute(
+      `INSERT INTO project_members (project_id, user_id)
+       VALUES (?, ?)`,
+      [projectId, userId]
+    );
+
+    return res.status(201).json({
+      message: "Member added to project successfully.",
+    });
+  } catch (error) {
+    if (error.code === "ER_DUP_ENTRY") {
+      return res.status(409).json({
+        message: "This member is already in the project.",
+      });
+    }
+
+    console.error("Add project member error:", error.message);
+    return res.status(500).json({ message: "Could not add member." });
+  }
+});
+app.delete("/api/projects/:id/members/:userId", authenticate, async (req, res) => {
+  try {
+    const projectId = Number(req.params.id);
+    const userId = Number(req.params.userId);
+
+    if (
+      !Number.isSafeInteger(projectId) || projectId <= 0 ||
+      !Number.isSafeInteger(userId) || userId <= 0
+    ) {
+      return res.status(400).json({ message: "Invalid project or user ID." });
+    }
+
+    const allowed = await canManageProject(req.user, projectId);
+
+    if (!allowed) {
+      return res.status(403).json({
+        message: "You cannot manage this project's members.",
+      });
+    }
+
+    const [result] = await db.execute(
+      `DELETE FROM project_members
+       WHERE project_id = ? AND user_id = ?`,
+      [projectId, userId]
+    );
+
+    if (!result.affectedRows) {
+      return res.status(404).json({
+        message: "Member is not part of this project.",
+      });
+    }
+
+    return res.json({
+      message: "Member removed from project successfully.",
+    });
+  } catch (error) {
+    console.error("Remove project member error:", error.message);
+    return res.status(500).json({ message: "Could not remove member." });
+  }
+});
 // Start server
 async function startServer() {
   try {

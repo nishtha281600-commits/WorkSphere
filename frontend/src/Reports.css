@@ -1,0 +1,494 @@
+/* REPORTS PAGE */
+
+.reports-page {
+  background: #ffffff;
+  border: 1px solid #e0e8ef;
+  border-radius: 22px;
+  padding: 28px;
+  color: #243754;
+}
+
+/* HEADER */
+
+.reports-hero {
+  background: linear-gradient(110deg, #e6faf3, #eef9ff);
+  border: 1px solid #d5eee8;
+  border-radius: 20px;
+  padding: 34px 30px;
+  margin-bottom: 28px;
+
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+}
+
+.reports-eyebrow {
+  display: block;
+  color: #0d9488;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 1.5px;
+  margin-bottom: 12px;
+}
+
+.reports-hero h1 {
+  color: #243754;
+  font-size: 30px;
+  font-weight: 800;
+  margin: 0;
+}
+
+.reports-hero p {
+  color: #66879a;
+  font-size: 15px;
+  margin-top: 8px;
+}
+
+.reports-role {
+  background: #e0f7f0;
+  color: #008c7c;
+  padding: 9px 14px;
+  border-radius: 30px;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+/* STATISTICS */
+
+.reports-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+  margin-bottom: 26px;
+}
+
+.reports-stat-card {
+  background: #fff;
+  border: 1px solid #e0e8ef;
+  border-radius: 16px;
+  padding: 20px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+
+.reports-stat-icon {
+  background: #e6f8f2;
+  border-radius: 13px;
+  width: 48px;
+  height: 48px;
+  display: grid;
+  place-items: center;
+  font-size: 22px;
+  flex-shrink: 0;
+}
+
+.reports-stat-card p {
+  color: #7186a1;
+  font-size: 13px;
+  margin: 0 0 6px;
+}
+
+.reports-stat-card h2 {
+  font-size: 27px;
+  color: #243754;
+  margin: 0;
+}
+
+/* ANALYTICS */
+
+.reports-analytics-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+}
+
+.reports-panel {
+  background: white;
+  border: 1px solid #e0e8ef;
+  border-radius: 18px;
+  padding: 24px;
+  min-width: 0;
+}
+
+.reports-panel h2,
+.reports-section > h2 {
+  font-size: 20px;
+  color: #243754;
+  margin: 0 0 8px;
+}
+
+.reports-panel > p {
+  color: #7186a1;
+  font-size: 14px;
+}
+
+.reports-donut-wrap {
+  display: flex;
+  justify-content: center;
+  margin: 30px 0 20px;
+}
+
+.reports-donut {
+  width: 190px;
+  height: 190px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+}
+
+.reports-donut-inner {
+  width: 145px;
+  height: 145px;
+  background: white;
+  border-radius: 50%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.reports-donut-inner strong {
+  font-size: 34px;
+  color: #243754;
+}
+
+.reports-donut-inner span {
+  font-size: 13px;
+  color: #7186a1;
+}
+
+.reports-center-text {
+  text-align: center;
+}
+
+.reports-bars {
+  margin-top: 35px;
+}
+
+.reports-bar-row {
+  margin-bottom: 25px;
+}
+
+.reports-bar-label {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 10px;
+  font-size: 14px;
+}
+
+.reports-bar-track,
+.reports-project-track {
+  height: 12px;
+  background: #e8eef3;
+  border-radius: 20px;
+  overflow: hidden;
+}
+
+.reports-bar-fill,
+.reports-project-fill {
+  height: 100%;
+  border-radius: 20px;
+  transition: width 0.3s ease;
+}
+
+.reports-bar-0 {
+  background: #efa34d;
+}
+
+.reports-bar-1 {
+  background: #6b8df0;
+}
+
+.reports-bar-2 {
+  background: #20aa91;
+}
+
+/* PRIORITIES */
+
+.reports-section {
+  margin-top: 30px;
+}
+
+.reports-priorities {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  margin-top: 18px;
+}
+
+.reports-priority-card {
+  border-radius: 16px;
+  padding: 22px;
+  border: 1px solid #e0e8ef;
+}
+
+.reports-priority-card p {
+  font-size: 14px;
+  margin-bottom: 10px;
+}
+
+.reports-priority-card h2 {
+  font-size: 28px;
+  margin: 0;
+}
+
+.reports-priority-card.priority-low {
+  background: #effaf6;
+}
+
+.reports-priority-card.priority-medium {
+  background: #fff7ed;
+}
+
+.reports-priority-card.priority-high {
+  background: #fff0ee;
+}
+
+/* PROJECTS */
+
+.reports-project-list {
+  display: grid;
+  gap: 14px;
+  margin-top: 18px;
+}
+
+.reports-project-card {
+  border: 1px solid #e0e8ef;
+  border-radius: 16px;
+  padding: 20px;
+}
+
+.reports-project-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 15px;
+  margin-bottom: 15px;
+}
+
+.reports-project-heading h3 {
+  font-size: 16px;
+  margin: 0 0 7px;
+}
+
+.reports-project-heading p {
+  color: #7186a1;
+  font-size: 13px;
+  margin: 0;
+}
+
+.reports-project-heading strong {
+  color: #0d9488;
+  font-size: 18px;
+}
+
+.reports-project-fill {
+  background: #20aa91;
+}
+
+.reports-empty {
+  padding: 25px;
+  text-align: center;
+  color: #7186a1;
+  border: 1px dashed #d5e2ea;
+  border-radius: 14px;
+  margin-top: 18px;
+}
+
+.reports-notice,
+.reports-error {
+  padding: 14px;
+  border-radius: 10px;
+  margin-bottom: 20px;
+}
+
+.reports-notice {
+  background: #eef9ff;
+}
+
+.reports-error {
+  background: #fff0ee;
+  color: #b42318;
+}
+
+/* RESPONSIVE */
+
+@media (max-width: 1100px) {
+  .reports-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 768px) {
+  .reports-page {
+    padding: 16px;
+  }
+
+  .reports-hero {
+    flex-direction: column;
+    align-items: flex-start;
+    padding: 24px 20px;
+  }
+
+  .reports-hero h1 {
+    font-size: 24px;
+  }
+
+  .reports-analytics-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .reports-priorities {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 480px) {
+  .reports-stats {
+    grid-template-columns: 1fr;
+  }
+}
+/* =====================================
+   REPORTS FINAL UI POLISH
+===================================== */
+
+/* Statistics cards */
+
+.reports-page .reports-stat-card {
+  transition:
+    transform 0.2s ease,
+    box-shadow 0.2s ease,
+    border-color 0.2s ease;
+}
+
+.reports-page .reports-stat-card:hover {
+  transform: translateY(-3px);
+  border-color: #b9e7da;
+  box-shadow: 0 10px 25px rgba(36, 55, 84, 0.07);
+}
+
+/* Analytics panels */
+
+.reports-page .reports-panel {
+  padding: 28px;
+  transition: box-shadow 0.2s ease;
+}
+
+.reports-page .reports-panel:hover {
+  box-shadow: 0 8px 24px rgba(36, 55, 84, 0.05);
+}
+
+.reports-page .reports-panel h2 {
+  font-size: 21px;
+  font-weight: 800;
+}
+
+.reports-page .reports-panel > p {
+  line-height: 1.6;
+}
+
+/* Donut chart */
+
+.reports-page .reports-donut {
+  transition: transform 0.3s ease;
+}
+
+.reports-page .reports-donut:hover {
+  transform: scale(1.04);
+}
+
+.reports-page .reports-donut-inner strong {
+  font-weight: 800;
+}
+
+/* Status distribution */
+
+.reports-page .reports-bar-track {
+  height: 13px;
+  background: #e8eef3;
+}
+
+.reports-page .reports-bar-fill {
+  transition: width 0.4s ease;
+}
+
+/* Priority cards */
+
+.reports-page .reports-priority-card {
+  padding: 24px;
+  transition:
+    transform 0.2s ease,
+    box-shadow 0.2s ease;
+}
+
+.reports-page .reports-priority-card:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 10px 25px rgba(36, 55, 84, 0.06);
+}
+
+.reports-page .reports-priority-card p {
+  color: #526783;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.reports-page .reports-priority-card h2 {
+  color: #243754;
+  font-size: 30px;
+  font-weight: 800;
+}
+
+/* Project performance */
+
+.reports-page .reports-project-card {
+  transition:
+    border-color 0.2s ease,
+    box-shadow 0.2s ease,
+    transform 0.2s ease;
+}
+
+.reports-page .reports-project-card:hover {
+  border-color: #b9e7da;
+  box-shadow: 0 8px 22px rgba(36, 55, 84, 0.06);
+  transform: translateY(-2px);
+}
+
+.reports-page .reports-project-heading h3 {
+  font-weight: 800;
+}
+
+.reports-page .reports-project-track {
+  height: 13px;
+}
+
+.reports-page .reports-project-fill {
+  transition: width 0.4s ease;
+}
+
+/* Responsive adjustments */
+
+@media (max-width: 768px) {
+  .reports-page .reports-panel {
+    padding: 20px;
+  }
+
+  .reports-page .reports-priority-card {
+    padding: 18px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reports-page .reports-stat-card,
+  .reports-page .reports-panel,
+  .reports-page .reports-donut,
+  .reports-page .reports-priority-card,
+  .reports-page .reports-project-card,
+  .reports-page .reports-bar-fill,
+  .reports-page .reports-project-fill {
+    transition: none;
+  }
+}

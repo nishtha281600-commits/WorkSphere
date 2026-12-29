@@ -1,5 +1,7 @@
 
 import { useEffect, useState } from "react";
+import "./TeamMembers.css";
+
 
 const starterMembers = [
   {
@@ -33,6 +35,7 @@ const emptyForm = {
 };
 
 const ADMIN_URL = "http://localhost:5000/api/admin/users";
+const MANAGER_URL = "http://localhost:5000/api/manager/requests";
 const TEAM_URL = "http://localhost:5000/api/team/members";
 
 const departments = [
@@ -83,9 +86,14 @@ export default function TeamMembers({
   members,
   saveMembers,
   canEdit,
+  role,
   token,
+  projects = [],
 }) {
   const [form, setForm] = useState(emptyForm);
+  const [memberSearch, setMemberSearch] = useState("");
+const [roleFilter, setRoleFilter] = useState("All");
+const [departmentFilter, setDepartmentFilter] = useState("All");
   const [editingId, setEditingId] = useState(null);
   const [showForm, setShowForm] = useState(false);
   const [error, setError] = useState("");
@@ -117,33 +125,18 @@ export default function TeamMembers({
           data.message || "Could not load approved team members."
         );
       }
+const databaseMembers = (data.users || []).map((user) => ({
+  id: `db-${user.id}`,
+  name: user.name,
+  email: user.email,
+  role: user.role,
+  department: user.department || "Not assigned",
+  source: "database",
+}));
 
-      const databaseMembers = (data.users || []).map((user) => ({
-        id: `db-${user.id}`,
-        name: user.name,
-        email: user.email,
-        role: user.role,
-        department: user.department || "Not assigned",
-        source: "database",
-      }));
+saveMembers(databaseMembers);
 
-      const approvedEmails = new Set(
-        databaseMembers.map((member) =>
-          member.email.toLowerCase()
-        )
-      );
-
-      saveMembers((current) => {
-        const retainedMembers = current.filter(
-          (member) =>
-            member.source !== "database" &&
-            !approvedEmails.has(member.email.toLowerCase())
-        );
-
-        return [...retainedMembers, ...databaseMembers];
-      });
-
-      setMemberError("");
+setMemberError("");
     } catch (err) {
       setMemberError(err.message);
     } finally {
@@ -151,45 +144,44 @@ export default function TeamMembers({
     }
   }
 
-  async function loadRequests() {
-    if (!canEdit || !token) return;
+async function loadRequests() {
+  if (!["Admin", "Manager"].includes(role) || !token) return;
 
-    setLoadingRequests(true);
+  setLoadingRequests(true);
 
-    try {
-      const response = await fetch(
-        `${ADMIN_URL}?status=Pending`,
-        {
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        }
+  try {
+    const url =
+      role === "Admin"
+        ? `${ADMIN_URL}?status=Pending`
+        : MANAGER_URL;
+
+    const response = await fetch(url, {
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+    });
+
+    const data = await response.json().catch(() => ({}));
+
+    if (!response.ok) {
+      throw new Error(
+        data.message || "Could not load registration requests."
       );
-
-      const data = await response.json().catch(() => ({}));
-
-      if (!response.ok) {
-        throw new Error(
-          data.message || "Could not load registration requests."
-        );
-      }
-
-      setRequests(data.users || []);
-      setRequestError("");
-    } catch (err) {
-      setRequestError(err.message);
-    } finally {
-      setLoadingRequests(false);
     }
+
+    setRequests(data.users || []);
+    setRequestError("");
+  } catch (err) {
+    setRequestError(err.message);
+  } finally {
+    setLoadingRequests(false);
   }
+}
 
   useEffect(() => {
-    loadApprovedMembers();
-  }, [token]);
+  loadRequests();
+}, [role, token]);
 
-  useEffect(() => {
-    loadRequests();
-  }, [canEdit, token]);
 
   async function updateRequest(userId, status) {
     setBusyId(userId);
@@ -197,7 +189,9 @@ export default function TeamMembers({
 
     try {
       const response = await fetch(
-        `${ADMIN_URL}/${userId}/${status}`,
+        role === "Admin"
+  ? `${ADMIN_URL}/${userId}/${status}`
+  : `${MANAGER_URL}/${userId}/${status}`,
         {
           method: "PATCH",
           headers: {
@@ -415,7 +409,22 @@ export default function TeamMembers({
       resetForm();
     }
   }
+const filteredMembers = members.filter((member) => {
+  const searchText = memberSearch.toLowerCase().trim();
 
+  const matchesSearch =
+    member.name.toLowerCase().includes(searchText) ||
+    member.email.toLowerCase().includes(searchText);
+
+  const matchesRole =
+    roleFilter === "All" || member.role === roleFilter;
+
+  const matchesDepartment =
+    departmentFilter === "All" ||
+    member.department === departmentFilter;
+
+  return matchesSearch && matchesRole && matchesDepartment;
+});
   const fieldStyle = {
     width: "100%",
     padding: "12px",
@@ -427,12 +436,67 @@ export default function TeamMembers({
 
   return (
     <>
-      {canEdit && (
-        <section
-          className="board-section"
-          style={{ marginBottom: "24px" }}
-        >
-          <div className="board-header">
+    <div className="team-page">
+
+  <div className="team-hero">
+    <div>
+      <span className="team-eyebrow">TEAM WORKSPACE</span>
+
+      <h1>
+        {role === "Admin" ? "Manage Your Team" : "My Team"}
+      </h1>
+
+      <p>
+        {role === "Admin"
+          ? "Bring your people together and manage your workspace."
+          : "Collaborate, manage and grow with your team."}
+      </p>
+    </div>
+
+    <div className="team-hero-icon">👥</div>
+  </div>
+
+ <div className="team-stats">
+  <div className="team-stat-card">
+    <div className="team-stat-icon">👥</div>
+    <span>
+      {role === "Admin" ? "Total Members" : "My Team Members"}
+    </span>
+    <h2>{members.length}</h2>
+  </div>
+
+  <div className="team-stat-card">
+    <div className="team-stat-icon">📁</div>
+    <span>
+      {role === "Admin" ? "Managers" : "Active Projects"}
+    </span>
+    <h2>
+      {role === "Admin"
+        ? members.filter((m) => m.role === "Manager").length
+        : projects.filter((p) => p.status === "In Progress").length}
+    </h2>
+  </div>
+
+  <div className="team-stat-card">
+    <div className="team-stat-icon">✓</div>
+    <span>Employees</span>
+    <h2>
+      {members.filter((m) => m.role === "Employee").length}
+    </h2>
+  </div>
+
+  <div className="team-stat-card">
+    <div className="team-stat-icon">⏳</div>
+    <span>Pending Requests</span>
+    <h2>{requests.length}</h2>
+  </div>
+</div>
+     {["Admin", "Manager"].includes(role) && (
+  <section
+    className="board-section team-requests-section"
+    style={{ marginBottom: "24px" }}
+  >
+    <div className="board-header team-requests-header">
             <div>
               <h2>Registration Requests</h2>
               <p>
@@ -441,13 +505,18 @@ export default function TeamMembers({
               </p>
             </div>
 
-            <button
-              type="button"
-              onClick={loadRequests}
-              disabled={loadingRequests}
-            >
-              Refresh
-            </button>
+         <button
+  type="button"
+  className="team-refresh-button"
+  onClick={loadRequests}
+  disabled={loadingRequests}
+  aria-label="Refresh registration requests"
+>
+  <span className="refresh-icon" aria-hidden="true">
+    ↻
+  </span>
+  <span>{loadingRequests ? "Refreshing..." : "Refresh"}</span>
+</button>
           </div>
 
           {requestError && (
@@ -463,6 +532,7 @@ export default function TeamMembers({
           ) : (
             <div style={{ overflowX: "auto" }}>
               <table
+              className="team-requests-table"
                 style={{
                   width: "100%",
                   borderCollapse: "collapse",
@@ -521,26 +591,26 @@ export default function TeamMembers({
                         }}
                       >
                         <button
-                          type="button"
-                          disabled={busyId === user.id}
-                          onClick={() =>
-                            updateRequest(user.id, "approve")
-                          }
-                          style={{ marginRight: "8px" }}
-                        >
-                          Approve
-                        </button>
-
+  type="button"
+  className="team-approve-button"
+  disabled={busyId === user.id}
+  onClick={() =>
+    updateRequest(user.id, "approve")
+  }
+  style={{ marginRight: "8px" }}
+>
+  Approve
+</button>
                         <button
-                          type="button"
-                          disabled={busyId === user.id}
-                          onClick={() =>
-                            updateRequest(user.id, "reject")
-                          }
-                          style={{ color: "#dc2626" }}
-                        >
-                          Reject
-                        </button>
+  type="button"
+  className="team-reject-button"
+  disabled={busyId === user.id}
+  onClick={() =>
+    updateRequest(user.id, "reject")
+  }
+>
+  Reject
+</button>
                       </td>
                     </tr>
                   ))}
@@ -552,26 +622,59 @@ export default function TeamMembers({
       )}
 
       <section className="board-section">
-        <div className="board-header">
-          <div>
-            <h2>Team Members</h2>
-            <p>{members.length} members in this workspace</p>
-          </div>
+  <div className="board-header">
+    <div>
+      <h2>Team Members</h2>
+      <p>
+        {members.length} members in{" "}
+        {role === "Admin" ? "this workspace" : "your team"}
+      </p>
+    </div>
 
-          {canEdit && !showForm && (
-            <button
-              className="primary-button"
-              type="button"
-              onClick={() => {
-                resetForm();
-                setShowForm(true);
-              }}
-            >
-              + Add Member
-            </button>
-          )}
-        </div>
+    {canEdit && !showForm && (
+      <button
+        className="primary-button"
+        type="button"
+        onClick={() => {
+          resetForm();
+          setShowForm(true);
+        }}
+      >
+        + Add Member
+      </button>
+    )}
+  </div>
 
+  <div className="team-filters">
+    <input
+      type="search"
+      placeholder="Search members by name or email..."
+      value={memberSearch}
+      onChange={(e) => setMemberSearch(e.target.value)}
+    />
+
+  <select
+    value={roleFilter}
+    onChange={(e) => setRoleFilter(e.target.value)}
+  >
+    <option value="All">All Roles</option>
+    <option value="Employee">Employees</option>
+    <option value="Manager">Managers</option>
+  </select>
+
+  <select
+    value={departmentFilter}
+    onChange={(e) => setDepartmentFilter(e.target.value)}
+  >
+    <option value="All">All Departments</option>
+
+    {departments.map((department) => (
+      <option key={department} value={department}>
+        {department}
+      </option>
+    ))}
+  </select>
+</div>
         {memberError && (
           <p role="alert" style={{ color: "#dc2626" }}>
             {memberError}
@@ -580,113 +683,161 @@ export default function TeamMembers({
 
         {loadingMembers && <p>Syncing approved members...</p>}
 
-        {showForm && canEdit && (
-          <form
-            onSubmit={submitMember}
-            style={{
-              display: "grid",
-              gap: "14px",
-              maxWidth: "520px",
-              margin: "20px 0",
-            }}
+    {showForm && canEdit && (
+  <div
+    className="team-modal-overlay"
+    onMouseDown={(e) => {
+      if (e.target === e.currentTarget && busyId === null) {
+        resetForm();
+      }
+    }}
+  >
+    <div
+      className="team-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-label={
+        editingId !== null ? "Edit Member" : "Add Member"
+      }
+    >
+      <button
+        type="button"
+        className="team-modal-close"
+        onClick={resetForm}
+        disabled={busyId !== null}
+        aria-label="Close member form"
+      >
+        ✕
+      </button>
+
+      <form
+        className="team-modal-form"
+        onSubmit={submitMember}
+      >
+        <h3>
+          {editingId !== null
+            ? "Edit Member"
+            : "Add New Member"}
+        </h3>
+
+        <label>
+          Full Name
+          <input
+            style={fieldStyle}
+            value={form.name}
+            onChange={(e) =>
+              setForm({
+                ...form,
+                name: e.target.value,
+              })
+            }
+            placeholder="Enter member name"
+            required
+          />
+        </label>
+
+        <label>
+          Email
+          <input
+            style={fieldStyle}
+            type="email"
+            value={form.email}
+            onChange={(e) =>
+              setForm({
+                ...form,
+                email: e.target.value,
+              })
+            }
+            placeholder="member@company.com"
+            required
+          />
+        </label>
+
+        <label>
+          Role
+          <select
+            style={fieldStyle}
+            value={form.role}
+            onChange={(e) =>
+              setForm({
+                ...form,
+                role: e.target.value,
+              })
+            }
           >
-            <h3>
-              {editingId !== null
-                ? "Edit Member"
-                : "Add New Member"}
-            </h3>
+            <option value="Employee">Employee</option>
+            <option value="Manager">Manager</option>
+          </select>
+        </label>
 
-            <label>
-              Full name
-              <input
-                style={fieldStyle}
-                value={form.name}
-                onChange={(e) =>
-                  setForm({ ...form, name: e.target.value })
-                }
-                placeholder="Enter member name"
-                required
-              />
-            </label>
+        <label>
+          Department
+          <select
+            style={fieldStyle}
+            value={form.department}
+            onChange={(e) =>
+              setForm({
+                ...form,
+                department: e.target.value,
+              })
+            }
+            required
+          >
+            <option value="">Select department</option>
 
-            <label>
-              Email
-              <input
-                style={fieldStyle}
-                type="email"
-                value={form.email}
-                onChange={(e) =>
-                  setForm({ ...form, email: e.target.value })
-                }
-                placeholder="member@company.com"
-                required
-              />
-            </label>
+            {departments.map((item) => (
+              <option key={item} value={item}>
+                {item}
+              </option>
+            ))}
+          </select>
+        </label>
 
-            <label>
-              Role
-              <select
-                style={fieldStyle}
-                value={form.role}
-                onChange={(e) =>
-                  setForm({ ...form, role: e.target.value })
-                }
-              >
-                <option value="Employee">Employee</option>
-                <option value="Manager">Manager</option>
-              </select>
-            </label>
-
-            <label>
-              Department
-              <select
-                style={fieldStyle}
-                value={form.department}
-                onChange={(e) =>
-                  setForm({
-                    ...form,
-                    department: e.target.value,
-                  })
-                }
-                required
-              >
-                <option value="">Select department</option>
-                {departments.map((item) => (
-                  <option key={item} value={item}>
-                    {item}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            {error && (
-              <p role="alert" style={{ color: "#dc2626" }}>
-                {error}
-              </p>
-            )}
-
-            <div style={{ display: "flex", gap: "10px" }}>
-              <button
-                className="primary-button"
-                type="submit"
-                disabled={busyId !== null}
-              >
-                {busyId !== null
-                  ? "Saving..."
-                  : editingId !== null
-                    ? "Save Changes"
-                    : "Add Member"}
-              </button>
-
-              <button type="button" onClick={resetForm}>
-                Cancel
-              </button>
-            </div>
-          </form>
+        {error && (
+          <p
+            role="alert"
+            style={{ color: "#dc2626" }}
+          >
+            {error}
+          </p>
         )}
+
+        <div
+          style={{
+            display: "flex",
+            gap: "10px",
+            flexWrap: "wrap",
+            marginTop: "10px",
+          }}
+        >
+          <button
+            className="primary-button"
+            type="submit"
+            disabled={busyId !== null}
+          >
+            {busyId !== null
+              ? "Saving..."
+              : editingId !== null
+              ? "Save Changes"
+              : "Add Member"}
+          </button>
+
+          <button
+            type="button"
+            onClick={resetForm}
+            disabled={busyId !== null}
+          >
+            Cancel
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+)}
 
         <div style={{ overflowX: "auto" }}>
           <table
+          className="team-members-table"
             style={{
               width: "100%",
               borderCollapse: "collapse",
@@ -717,20 +868,42 @@ export default function TeamMembers({
             </thead>
 
             <tbody>
-              {members.map((member) => (
+              {filteredMembers.map((member) => (
                 <tr key={member.id}>
-                  <td style={{ padding: "14px" }}>
-                    {member.name}
-                  </td>
+                   <td className="team-member-name-cell">
+  <div className="team-member-profile">
+    <div className="team-member-avatar">
+      {member.name
+        .trim()
+        .split(/\s+/)
+        .slice(0, 2)
+        .map((word) => word[0])
+        .join("")
+        .toUpperCase()}
+    </div>
+
+    <span className="team-member-name">
+      {member.name}
+    </span>
+  </div>
+</td>
                   <td style={{ padding: "14px" }}>
                     {member.email}
                   </td>
                   <td style={{ padding: "14px" }}>
-                    {member.role}
-                  </td>
-                  <td style={{ padding: "14px" }}>
-                    {member.department || "Not assigned"}
-                  </td>
+  <span
+    className={`team-role-badge ${
+      member.role === "Manager" ? "manager" : "employee"
+    }`}
+  >
+    {member.role}
+  </span>
+</td>
+                 <td style={{ padding: "14px" }}>
+  <span className="team-department-badge">
+    {member.department || "Not assigned"}
+  </span>
+</td>
 
                   {canEdit && (
                     <td
@@ -739,25 +912,23 @@ export default function TeamMembers({
                         whiteSpace: "nowrap",
                       }}
                     >
-                      <button
-                        type="button"
-                        disabled={busyId === member.id}
-                        onClick={() => editMember(member)}
-                        style={{ marginRight: "10px" }}
-                      >
-                        Edit
-                      </button>
+                     <button
+  type="button"
+  className="team-edit-btn"
+  disabled={busyId === member.id}
+  onClick={() => editMember(member)}
+>
+  Edit
+</button>
 
-                      <button
-                        type="button"
-                        disabled={busyId === member.id}
-                        onClick={() => deleteMember(member)}
-                        style={{ color: "#dc2626" }}
-                      >
-                        {busyId === member.id
-                          ? "Please wait..."
-                          : "Remove"}
-                      </button>
+                     <button
+  type="button"
+  className="team-remove-btn"
+  disabled={busyId === member.id}
+  onClick={() => deleteMember(member)}
+>
+  {busyId === member.id ? "Please wait..." : "Remove"}
+</button>
                     </td>
                   )}
                 </tr>
@@ -772,6 +943,7 @@ export default function TeamMembers({
           )}
         </div>
       </section>
+        </div>
     </>
   );
 }

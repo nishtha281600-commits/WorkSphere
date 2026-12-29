@@ -361,3 +361,63 @@ td:last-child:has(> button:nth-of-type(2))
     margin: 18px 0;
   }
 }
+.project-workspace {
+  margin-top: 25px;
+  padding: 24px;
+  background: #f8fafc;
+  border: 1px solid #dce2e8;
+  border-radius: 12px;
+}
+
+.project-tabs {
+  display: flex;
+  gap: 12px;
+  border-bottom: 1px solid #dce2e8;
+  margin: 25px 0;
+  overflow-x: auto;
+}
+
+.project-tabs button {
+  border: none;
+  background: transparent;
+  padding: 12px 18px;
+  font-weight: 600;
+  color: #64748b;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.project-tabs button.active {
+  color: #168a75;
+  border-bottom: 3px solid #23ae94;
+}
+
+.project-overview {
+  margin-top: 20px;
+}
+/* WorkSphere Sidebar Polish */
+
+.sidebar {
+  box-shadow: 3px 0 20px rgba(31, 57, 76, 0.025);
+}
+
+.nav-item {
+  transition:
+    background 0.2s ease,
+    color 0.2s ease,
+    transform 0.2s ease;
+}
+
+.nav-item:hover {
+  transform: translateX(3px);
+}
+
+.nav-item.active {
+  background: linear-gradient(90deg, #e0f7f0, #edf9f6);
+  color: #128b77;
+  font-weight: 700;
+}
+
+.sidebar .brand {
+  letter-spacing: -0.7px;
+}

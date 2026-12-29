@@ -1,0 +1,160 @@
+.ws-modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  background: rgba(22, 39, 57, 0.42);
+  backdrop-filter: blur(5px);
+  display: grid;
+  place-items: center;
+  padding: 20px;
+}
+
+.ws-modal {
+  width: min(100%, 540px);
+  max-height: 90vh;
+  overflow-y: auto;
+  background: #fff;
+  border-radius: 20px;
+  box-shadow: 0 25px 70px rgba(21, 45, 62, 0.2);
+  animation: wsModalEnter 0.25s ease;
+}
+
+.ws-modal-header {
+  background: linear-gradient(110deg, #e6faf4, #eff9ff);
+  padding: 26px;
+  border-bottom: 1px solid #dceee8;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 15px;
+}
+
+.ws-modal-eyebrow {
+  font-size: 10px;
+  letter-spacing: 1.2px;
+  color: #59958a;
+  font-weight: 700;
+}
+
+.ws-modal-header h2 {
+  margin: 8px 0;
+  font-size: 24px;
+  color: #20334d;
+}
+
+.ws-modal-header p {
+  margin: 0;
+  color: #718298;
+  font-size: 12px;
+}
+
+.ws-modal-close {
+  border: none;
+  background: white;
+  border-radius: 50%;
+  width: 34px;
+  height: 34px;
+  font-size: 17px;
+  color: #718298;
+}
+
+.ws-modal-form {
+  padding: 26px;
+  display: grid;
+  gap: 18px;
+}
+
+.ws-modal-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 12px;
+  color: #425b73;
+  font-weight: 600;
+}
+
+.ws-modal-form input,
+.ws-modal-form select {
+  width: 100%;
+  padding: 12px;
+  border: 1px solid #dce6e9;
+  border-radius: 9px;
+  background: white;
+  color: #20334d;
+  font-size: 13px;
+}
+
+.ws-modal-form input:focus,
+.ws-modal-form select:focus {
+  outline: 2px solid #23ae94;
+  outline-offset: 2px;
+}
+
+.ws-modal-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+
+.ws-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+  margin-top: 8px;
+}
+
+.ws-modal-cancel,
+.ws-modal-save {
+  border-radius: 9px;
+  padding: 11px 18px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.ws-modal-cancel {
+  border: 1px solid #dce6e9;
+  background: white;
+  color: #718298;
+}
+
+.ws-modal-save {
+  border: none;
+  background: #23ae94;
+  color: white;
+}
+
+.ws-modal-save:hover {
+  background: #168a75;
+}
+
+@keyframes wsModalEnter {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@media (max-width: 600px) {
+  .ws-modal {
+    border-radius: 15px;
+  }
+
+  .ws-modal-row {
+    grid-template-columns: 1fr;
+  }
+
+  .ws-modal-form,
+  .ws-modal-header {
+    padding: 20px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ws-modal {
+    animation: none;
+  }
+}

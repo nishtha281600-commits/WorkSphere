@@ -1,5 +1,5 @@
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { signInWithPopup } from "firebase/auth";
 import { auth, googleProvider } from "./firebase";
 
@@ -24,16 +24,52 @@ export default function Login({ onLogin }) {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [role, setRole] = useState("Employee");
   const [department, setDepartment] = useState("Development");
+  const [managers, setManagers] = useState([]);
+const [requestedManagerId, setRequestedManagerId] = useState("");
+const [managerError, setManagerError] = useState("");
+
   const [showPassword, setShowPassword] = useState(false);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+useEffect(() => {
+  if (mode !== "signup") return;
 
+  const controller = new AbortController();
+
+  async function loadManagers() {
+    try {
+      setManagerError("");
+
+      const response = await fetch(`${AUTH_URL}/managers`, {
+        signal: controller.signal,
+      });
+
+      const data = await response.json().catch(() => {
+  throw new Error("Invalid response from Managers API.");
+});
+      if (!response.ok) {
+        throw new Error(data.message || "Could not load managers.");
+      }
+
+      setManagers(data.managers || []);
+    } catch (error) {
+      if (error.name !== "AbortError") {
+        setManagerError(error.message);
+      }
+    }
+  }
+
+  loadManagers();
+
+  return () => controller.abort();
+}, [mode]);
   function changeMode(nextMode) {
     setMode(nextMode);
     setMessage("");
     setPassword("");
     setConfirmPassword("");
     setShowPassword(false);
+    setRequestedManagerId("");
   }
 
   async function handleGoogleLogin() {
@@ -51,12 +87,15 @@ export default function Login({ onLogin }) {
         headers: {
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({
-          idToken,
-          role,
-          department,
-          mode,
-        }),
+       body: JSON.stringify({
+  idToken,
+  role,
+department,
+requestedManagerId:
+  role === "Employee" && requestedManagerId
+    ? Number(requestedManagerId)
+    : null,
+}),
       });
 
       const data = await response.json().catch(() => ({}));
@@ -126,18 +165,27 @@ export default function Login({ onLogin }) {
       const endpoint = mode === "signup" ? "/signup" : "/login";
 
       const payload =
-        mode === "signup"
-          ? {
-              name: name.trim(),
-              email: email.trim(),
-              password,
-              role,
-              department,
-            }
-          : {
-              email: email.trim(),
-              password,
-            };
+  mode === "signup"
+    ? {
+        name: name.trim(),
+        email: email.trim(),
+        password,
+        role,
+        department,
+        requestedManagerId:
+          role === "Employee" && requestedManagerId
+            ? Number(requestedManagerId)
+            : null,
+      }
+      
+    : {
+        email: email.trim(),
+        password,
+      };
+      console.log("Signup payload:", {
+  ...payload,
+  password: "[hidden]",
+});
 
       const response = await fetch(`${AUTH_URL}${endpoint}`, {
         method: "POST",
@@ -146,6 +194,7 @@ export default function Login({ onLogin }) {
         },
         body: JSON.stringify(payload),
       });
+      
 
       const data = await response.json().catch(() => ({}));
 
@@ -339,7 +388,33 @@ export default function Login({ onLogin }) {
                   </option>
                 ))}
               </select>
+                  {role === "Employee" && (
+  <>
+    <label htmlFor="requested-manager">
+      Select your Manager (Optional)
+    </label>
 
+    <select
+      id="requested-manager"
+      value={requestedManagerId}
+      onChange={(e) => setRequestedManagerId(e.target.value)}
+    >
+      <option value="">Admin approval</option>
+
+      {managers.map((manager) => (
+        <option key={manager.id} value={manager.id}>
+          {manager.name} ({manager.department})
+        </option>
+      ))}
+    </select>
+
+    {managerError && (
+      <p className="auth-message" role="alert">
+        {managerError}
+      </p>
+    )}
+  </>
+)}
               <label htmlFor="confirm-password">
                 Confirm password
               </label>
