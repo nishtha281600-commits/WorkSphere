@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import "./Settings.css";
 
 const API_URL = "https://worksphere-backend-s1lm.onrender.com/api/auth/profile";
-
 const departments = [
   "Design",
   "Development",
