@@ -8,8 +8,7 @@ import Dashboard from "./Dashboard.jsx";
 import TaskModal from "./TaskModal.jsx";
 import "./Tasks.css";
 import Reports from "./Reports.jsx";
-const API_URL = "https://worksphere-backend-s1lm.onrender.com/api/tasks";"https://worksphere-backend-s1lm.onrender.com/api/tasks"; = "https://worksphere-backend-s1lm.onrender.com/api/tasks";
-
+const API_URL = "https://worksphere-backend-s1lm.onrender.com/api/tasks";
 const initialTasks = [
   {
     id: 1,
