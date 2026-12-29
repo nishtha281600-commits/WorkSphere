@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { signInWithPopup } from "firebase/auth";
 import { auth, googleProvider } from "./firebase";
 
-const AUTH_URL = "http://localhost:5000/api/auth";
+const AUTH_URL = "https://worksphere-backend-s1lm.onrender.com/api/auth";
 
 const departments = [
   "Design",

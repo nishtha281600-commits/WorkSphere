@@ -34,9 +34,9 @@ const emptyForm = {
   department: "",
 };
 
-const ADMIN_URL = "http://localhost:5000/api/admin/users";
-const MANAGER_URL = "http://localhost:5000/api/manager/requests";
-const TEAM_URL = "http://localhost:5000/api/team/members";
+const ADMIN_URL = "https://worksphere-backend-s1lm.onrender.com/api/admin/users";
+const MANAGER_URL = "https://worksphere-backend-s1lm.onrender.com/api/manager/requests";
+const TEAM_URL = "https://worksphere-backend-s1lm.onrender.com/api/team/members";
 
 const departments = [
   "Design",
