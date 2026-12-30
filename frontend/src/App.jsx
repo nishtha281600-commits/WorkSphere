@@ -8,6 +8,7 @@ import Dashboard from "./Dashboard.jsx";
 import TaskModal from "./TaskModal.jsx";
 import "./Tasks.css";
 import Reports from "./Reports.jsx";
+import ResetPassword from "./ResetPassword.jsx";
 const API_URL = "https://worksphere-backend-s1lm.onrender.com/api/tasks";
 const initialTasks = [
   {
@@ -729,7 +730,9 @@ if (editingTask) {
   const member = getTaskMember(task);
   return member ? String(member.id) : "";
 }
-
+if (window.location.pathname === "/reset-password") {
+  return <ResetPassword />;
+}
 if (authChecking) return <div style={{ padding: "40px" }}>Checking your WorkSphere session...</div>;
 
 if (!loggedIn) {

@@ -154,11 +154,54 @@ requestedManagerId:
     setMessage("");
 
     if (mode === "forgot") {
-      setMessage(
-        "Password reset is not enabled yet. Please contact your workspace administrator."
+  if (!email.trim()) {
+    setMessage("Please enter your email address.");
+    return;
+  }
+
+  setBusy(true);
+
+  try {
+    const response = await fetchWithTimeout(
+      `${AUTH_URL}/forgot-password`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          email: email.trim(),
+        }),
+      }
+    );
+
+    const data = await response.json().catch(() => ({}));
+
+    if (!response.ok) {
+      throw new Error(
+        data.message || "Unable to send password reset email."
       );
-      return;
     }
+
+    setMessage(
+      data.message ||
+      "If this email is registered, a reset link will be sent."
+    );
+
+  } catch (error) {
+    if (error.name === "AbortError") {
+      setMessage("Server is taking too long. Please try again.");
+    } else {
+      setMessage(
+        error.message || "Unable to process your request."
+      );
+    }
+  } finally {
+    setBusy(false);
+  }
+
+  return;
+}
 
     if (mode === "signup") {
       if (password.length < 8) {
@@ -305,7 +348,7 @@ requestedManagerId:
               ? "Enter your details to access your workspace."
               : mode === "signup"
                 ? "Start managing your work with WorkSphere."
-                : "Password reset is currently handled by your workspace administrator."}
+                : "Enter your registered email to receive a password reset link."}
           </p>
 
           {mode !== "forgot" && (
@@ -485,7 +528,7 @@ requestedManagerId:
                 ? "Sign in to WorkSphere →"
                 : mode === "signup"
                   ? "Create account →"
-                  : "Contact administrator"}
+                  : "Send Reset Link →"}
           </button>
 
           <p className="auth-switch">

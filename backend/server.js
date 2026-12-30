@@ -7,6 +7,8 @@ const { initializeApp, cert } = require("firebase-admin/app");
 const { getAuth } = require("firebase-admin/auth");
 const jwt = require("jsonwebtoken");
 const crypto = require("crypto");
+const nodemailer = require("nodemailer");
+const { rateLimit } = require("express-rate-limit");
 require("dotenv").config();
 
 // Firebase Admin initialization
@@ -21,6 +23,16 @@ initializeApp({
 const app = express();
 const PORT = process.env.PORT || 5000;
 const JWT_SECRET = process.env.JWT_SECRET;
+const mailTransporter = nodemailer.createTransport({
+  host: process.env.SMTP_HOST,
+  port: Number(process.env.SMTP_PORT),
+  secure: Number(process.env.SMTP_PORT) === 465,
+  auth: {
+    user: process.env.SMTP_USER,
+    pass: process.env.SMTP_PASS,
+  },
+});
+
 
 if (!JWT_SECRET || JWT_SECRET.length < 32) {
   console.error("JWT_SECRET is missing or too short. Check backend/.env.");
@@ -29,6 +41,15 @@ if (!JWT_SECRET || JWT_SECRET.length < 32) {
 
 app.use(cors());
 app.use(express.json({ limit: "20kb" }));
+const passwordResetLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 5,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  message: {
+    message: "Too many password reset requests. Please try again later.",
+  },
+});
 
 
 const departments = [
@@ -49,7 +70,10 @@ app.get("/", (_req, res) => {
 
 function createToken(user) {
   return jwt.sign(
-    { sub: user.id },
+    {
+      sub: user.id,
+      tokenVersion: user.token_version,
+    },
     JWT_SECRET,
     { expiresIn: "8h" }
   );
@@ -81,18 +105,24 @@ async function authenticate(req, res, next) {
     const payload = jwt.verify(token, JWT_SECRET);
 
     const [rows] = await db.execute(
-      `SELECT id, name, email, role, department, status
-       FROM users
-       WHERE id = ?
-       LIMIT 1`,
-      [payload.sub]
-    );
+  `SELECT id, name, email, role, department,
+          status, token_version
+   FROM users
+   WHERE id = ?
+   LIMIT 1`,
+  [payload.sub]
+);
 
     if (!rows.length || rows[0].status !== "Approved") {
       return res.status(401).json({
         message: "Your session is no longer active.",
       });
     }
+    if (payload.tokenVersion !== rows[0].token_version) {
+  return res.status(401).json({
+    message: "Your session has expired. Please sign in again.",
+  });
+}
 
     req.user = rows[0];
     return next();
@@ -368,7 +398,7 @@ const [users] = await db.execute(
    AND status = 'Approved'
    AND role IN (${placeholders})
    LIMIT 1`,
-  [userId, ...allowedRoles]
+  [id, ...allowedRoles]
 );
 
   if (!users.length) {
@@ -545,9 +575,18 @@ app.delete(
       }
 
       const [result] = await db.execute(
-        "DELETE FROM tasks WHERE id = ?",
-        [taskId]
-      );
+  req.user.role === "Admin"
+    ? "DELETE FROM tasks WHERE id = ?"
+    : `DELETE FROM tasks
+       WHERE id = ?
+       AND project_id IN (
+         SELECT id FROM projects
+         WHERE manager_id = ?
+       )`,
+  req.user.role === "Admin"
+    ? [taskId]
+    : [taskId, req.user.id]
+);
 
       if (!result.affectedRows) {
         return res.status(404).json({
@@ -672,11 +711,11 @@ console.log("Signup manager debug:", {
 });
     const hashedPassword = await bcrypt.hash(password, 12);
 
-   const [result] = await db.execute(
+  const [result] = await db.execute(
   `INSERT INTO users
    (name, email, password, role, department,
-    status, requested_manager_id)
-   VALUES (?, ?, ?, ?, ?, 'Pending', ?)`,
+    status, requested_manager_id, auth_provider)
+   VALUES (?, ?, ?, ?, ?, 'Pending', ?, 'local')`,
   [
     name.trim(),
     normalizedEmail,
@@ -742,15 +781,21 @@ const decodedToken = await getAuth().verifyIdToken(idToken);
 
     // Check whether this email already exists in WorkSphere
     const [rows] = await db.execute(
-      `SELECT id, name, email, role, department, status
-       FROM users
-       WHERE email = ?
-       LIMIT 1`,
-      [normalizedEmail]
-    );
+  `SELECT id, name, email, role, department,
+          status, token_version, auth_provider
+   FROM users
+   WHERE email = ?
+   LIMIT 1`,
+  [normalizedEmail]
+);
 
     if (rows.length) {
       const user = rows[0];
+      if (user.auth_provider !== "google") {
+  return res.status(403).json({
+    message: "This account uses email/password login. Please sign in with your password.",
+  });
+}
 
       if (user.status === "Pending") {
         return res.status(403).json({
@@ -832,11 +877,11 @@ if (role === "Employee" && requestedManagerId != null) {
 }
     const hashedPassword = await bcrypt.hash(randomPassword, 12);
 
-    const [result] = await db.execute(
+  const [result] = await db.execute(
   `INSERT INTO users
    (name, email, password, role, department,
-    status, requested_manager_id)
-   VALUES (?, ?, ?, ?, ?, 'Pending', ?)`,
+    status, requested_manager_id, auth_provider)
+   VALUES (?, ?, ?, ?, ?, 'Pending', ?, 'google')`,
   [
     name,
     normalizedEmail,
@@ -846,6 +891,7 @@ if (role === "Employee" && requestedManagerId != null) {
     managerId,
   ]
 );
+
 
     return res.status(201).json({
       pending: true,
@@ -873,7 +919,197 @@ if (role === "Employee" && requestedManagerId != null) {
     });
   }
 });
+// Forgot Password
+app.post(
+  "/api/auth/forgot-password",
+  passwordResetLimiter,
+  async (req, res) => {  const successMessage =
+    "If this email is registered, a password reset link will be sent.";
 
+  try {
+    const { email } = req.body || {};
+
+    if (
+      typeof email !== "string" ||
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) ||
+      email.length > 254
+    ) {
+      return res.status(400).json({
+        message: "Please enter a valid email address.",
+      });
+    }
+
+    const normalizedEmail = email.trim().toLowerCase();
+
+   const [users] = await db.execute(
+  `SELECT id, status, auth_provider
+   FROM users
+   WHERE email = ?
+   LIMIT 1`,
+  [normalizedEmail]
+);
+
+    // Do not reveal whether an account exists.
+    if (
+  !users.length ||
+  users[0].status !== "Approved" ||
+  users[0].auth_provider !== "local"
+) {
+  return res.json({ message: successMessage });
+}
+
+    const userId = users[0].id;
+
+    // Generate a secure random reset token.
+    const resetToken = crypto.randomBytes(32).toString("hex");
+
+    // Store only the token hash.
+    const tokenHash = crypto
+      .createHash("sha256")
+      .update(resetToken)
+      .digest("hex");
+
+    await db.execute(
+      `DELETE FROM password_reset_tokens
+       WHERE user_id = ?`,
+      [userId]
+    );
+
+   await db.execute(
+  `INSERT INTO password_reset_tokens
+   (user_id, token_hash, expires_at)
+   VALUES (?, ?, UTC_TIMESTAMP() + INTERVAL 15 MINUTE)`,
+  [userId, tokenHash]
+);
+
+    const resetUrl =
+      `${process.env.FRONTEND_URL}/reset-password?token=${resetToken}`;
+
+    await mailTransporter.sendMail({
+      from: process.env.SMTP_FROM,
+      to: normalizedEmail,
+      subject: "WorkSphere Password Reset",
+      text:
+        `You requested a password reset for WorkSphere.\n\n` +
+        `Reset your password using this link:\n${resetUrl}\n\n` +
+        `This link expires in 15 minutes.\n\n` +
+        `If you did not request this, ignore this email.`,
+    });
+
+    return res.json({
+      message: successMessage,
+    });
+
+  } catch (error) {
+    console.error("Forgot password error:", error.message);
+
+    return res.status(500).json({
+      message: "Unable to process your request right now.",
+    });
+  }
+});
+// Reset Password
+// Reset Password
+app.post("/api/auth/reset-password", async (req, res) => {
+  let connection;
+
+  try {
+    const { token, password } = req.body || {};
+
+    if (
+      typeof token !== "string" ||
+      !/^[a-f0-9]{64}$/.test(token) ||
+      typeof password !== "string" ||
+      password.length < 8 ||
+      password.length > 72
+    ) {
+      return res.status(400).json({
+        message: "Invalid reset link or password. Use 8 to 72 characters.",
+      });
+    }
+
+    const tokenHash = crypto
+      .createHash("sha256")
+      .update(token)
+      .digest("hex");
+
+    // Hash password before opening the transaction.
+    const hashedPassword = await bcrypt.hash(password, 12);
+
+    connection = await db.getConnection();
+    await connection.beginTransaction();
+
+    // Lock the token row to prevent simultaneous reuse.
+const [rows] = await connection.execute(
+  `SELECT prt.id, prt.user_id
+   FROM password_reset_tokens prt
+   JOIN users u ON u.id = prt.user_id
+   WHERE prt.token_hash = ?
+   AND prt.used_at IS NULL
+   AND prt.expires_at > UTC_TIMESTAMP()
+   AND u.status = 'Approved'
+   AND u.auth_provider = 'local'
+   LIMIT 1
+   FOR UPDATE`,
+  [tokenHash]
+);
+
+    if (!rows.length) {
+      await connection.rollback();
+
+      return res.status(400).json({
+        message: "This reset link is invalid or expired.",
+      });
+    }
+
+    const resetRecord = rows[0];
+
+await connection.execute(
+  `UPDATE users
+   SET password = ?,
+       token_version = token_version + 1
+   WHERE id = ?`,
+  [hashedPassword, resetRecord.user_id]
+);
+
+    await connection.execute(
+      `UPDATE password_reset_tokens
+       SET used_at = UTC_TIMESTAMP()
+       WHERE id = ?`,
+      [resetRecord.id]
+    );
+
+    // Invalidate other outstanding reset links for this user.
+    await connection.execute(
+      `DELETE FROM password_reset_tokens
+       WHERE user_id = ?
+       AND id <> ?`,
+      [resetRecord.user_id, resetRecord.id]
+    );
+
+    await connection.commit();
+
+    return res.json({
+      message: "Password updated successfully. You can now sign in.",
+    });
+
+  } catch (error) {
+    if (connection) {
+      await connection.rollback().catch(() => {});
+    }
+
+    console.error("Reset password error:", error.message);
+
+    return res.status(500).json({
+      message: "Unable to reset password right now.",
+    });
+
+  } finally {
+    if (connection) {
+      connection.release();
+    }
+  }
+});
 // Login
 app.post("/api/auth/login", async (req, res) => {
   try {
@@ -890,13 +1126,14 @@ app.post("/api/auth/login", async (req, res) => {
       });
     }
 
-    const [rows] = await db.execute(
-      `SELECT id, name, email, password, role, department, status
-       FROM users
-       WHERE email = ?
-       LIMIT 1`,
-      [email.trim().toLowerCase()]
-    );
+   const [rows] = await db.execute(
+  `SELECT id, name, email, password, role, department,
+          status, token_version, auth_provider
+   FROM users
+   WHERE email = ?
+   LIMIT 1`,
+  [email.trim().toLowerCase()]
+);
 
     if (!rows.length) {
       return res.status(401).json({
@@ -905,6 +1142,11 @@ app.post("/api/auth/login", async (req, res) => {
     }
 
     const user = rows[0];
+    if (user.auth_provider !== "local") {
+  return res.status(401).json({
+    message: "This account uses Google Sign-In. Please continue with Google.",
+  });
+}
     const matches = await bcrypt.compare(password, user.password);
 
     if (!matches) {
