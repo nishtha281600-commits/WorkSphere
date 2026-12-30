@@ -4,6 +4,22 @@ import { signInWithPopup } from "firebase/auth";
 import { auth, googleProvider } from "./firebase";
 
 const AUTH_URL = "https://worksphere-backend-s1lm.onrender.com/api/auth";
+async function fetchWithTimeout(url, options = {}, timeout = 30000) {
+  const controller = new AbortController();
+
+  const timer = setTimeout(() => {
+    controller.abort();
+  }, timeout);
+
+  try {
+    return await fetch(url, {
+      ...options,
+      signal: controller.signal,
+    });
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 const departments = [
   "Design",
@@ -82,7 +98,7 @@ useEffect(() => {
 
       const idToken = await firebaseUser.getIdToken();
 
-      const response = await fetch(`${AUTH_URL}/google`, {
+      const response = await fetchWithTimeout(`${AUTH_URL}/google`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -117,18 +133,20 @@ requestedManagerId:
         throw new Error("Invalid response received from server.");
       }
     } catch (error) {
-      if (error.code === "auth/popup-closed-by-user") {
-        setMessage("Google sign-in was cancelled.");
-      } else if (error.code === "auth/popup-blocked") {
-        setMessage("Please allow popups for localhost and try again.");
-      } else {
-        setMessage(
-          error.message || "Unable to sign in with Google."
-        );
-      }
-    } finally {
-      setBusy(false);
-    }
+  if (error.name === "AbortError") {
+    setMessage("Server is taking too long. Please try again.");
+  } else if (error.code === "auth/popup-closed-by-user") {
+    setMessage("Google sign-in was cancelled.");
+  } else if (error.code === "auth/popup-blocked") {
+    setMessage("Please allow popups and try again.");
+  } else {
+    setMessage(
+      error.message || "Unable to sign in with Google."
+    );
+  }
+} finally {
+  setBusy(false);
+}
   }
 
   async function handleSubmit(e) {
@@ -187,7 +205,7 @@ requestedManagerId:
   password: "[hidden]",
 });
 
-      const response = await fetch(`${AUTH_URL}${endpoint}`, {
+      const response = await fetchWithTimeout(`${AUTH_URL}${endpoint}`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -219,12 +237,16 @@ requestedManagerId:
         onLogin(data);
       }
     } catch (error) {
-      setMessage(
-        error.message || "Unable to connect to WorkSphere backend."
-      );
-    } finally {
-      setBusy(false);
-    }
+  if (error.name === "AbortError") {
+    setMessage("Server is taking too long. Please try again.");
+  } else {
+    setMessage(
+      error.message || "Unable to connect to WorkSphere backend."
+    );
+  }
+} finally {
+  setBusy(false);
+}
   }
 
   return (

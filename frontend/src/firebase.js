@@ -8,7 +8,17 @@ const firebaseConfig = {
   projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID,
   appId: import.meta.env.VITE_FIREBASE_APP_ID,
 };
-
+console.log("Firebase config check:", {
+  apiKeyLoaded: Boolean(firebaseConfig.apiKey),
+  authDomain: firebaseConfig.authDomain,
+  projectId: firebaseConfig.projectId,
+  appIdLoaded: Boolean(firebaseConfig.appId),
+});
+console.log("Firebase environment check:", {
+  apiKeyLoaded: Boolean(firebaseConfig.apiKey),
+  apiKeyLength: firebaseConfig.apiKey?.length,
+  projectId: firebaseConfig.projectId,
+});
 const app = initializeApp(firebaseConfig);
 
 export const auth = getAuth(app);
