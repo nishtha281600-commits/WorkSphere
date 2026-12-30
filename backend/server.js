@@ -7,7 +7,6 @@ const { initializeApp, cert } = require("firebase-admin/app");
 const { getAuth } = require("firebase-admin/auth");
 const jwt = require("jsonwebtoken");
 const crypto = require("crypto");
-const { Resend } = require("resend");
 const { rateLimit } = require("express-rate-limit");
 require("dotenv").config();
 
@@ -21,9 +20,53 @@ initializeApp({
 });
 
 const app = express();
+app.set("trust proxy", 1);
 const PORT = process.env.PORT || 5000;
+async function sendBrevoEmail(to, resetUrl) {
+  if (!process.env.BREVO_API_KEY) {
+    throw new Error("BREVO_API_KEY is missing");
+  }
+
+  const response = await fetch(
+    "https://api.brevo.com/v3/smtp/email",
+    {
+      method: "POST",
+      headers: {
+        accept: "application/json",
+        "api-key": process.env.BREVO_API_KEY,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        sender: {
+          name: "WorkSphere",
+          email: "nishtha281610@gmail.com",
+        },
+        to: [{ email: to }],
+        subject: "WorkSphere Password Reset",
+        textContent:
+          `You requested a password reset for WorkSphere.\n\n` +
+          `Reset your password using this link:\n${resetUrl}\n\n` +
+          `This link expires in 15 minutes.\n\n` +
+          `If you did not request this, ignore this email.`,
+      }),
+    }
+  );
+
+  const result = await response.json();
+
+  if (!response.ok) {
+    console.error("Brevo email error:", {
+      status: response.status,
+      message: result.message,
+      code: result.code,
+    });
+
+    throw new Error("Password reset email could not be sent.");
+  }
+
+  return result;
+}
 const JWT_SECRET = process.env.JWT_SECRET;
-const resend = new Resend(process.env.RESEND_API_KEY);
 
 
 if (!JWT_SECRET || JWT_SECRET.length < 32) {
@@ -977,21 +1020,7 @@ app.post(
     const resetUrl =
       `${process.env.FRONTEND_URL}/reset-password?token=${resetToken}`;
 
-    const { data, error } = await resend.emails.send({
-  from: "WorkSphere <onboarding@resend.dev>",
-  to: [normalizedEmail],
-  subject: "WorkSphere Password Reset",
-  text:
-    `You requested a password reset for WorkSphere.\n\n` +
-    `Reset your password using this link:\n${resetUrl}\n\n` +
-    `This link expires in 15 minutes.\n\n` +
-    `If you did not request this, ignore this email.`,
-});
-
-if (error) {
-  console.error("Resend email error:", error.message);
-  throw new Error("Password reset email could not be sent.");
-}
+    await sendBrevoEmail(normalizedEmail, resetUrl);
     return res.json({
       message: successMessage,
     });
