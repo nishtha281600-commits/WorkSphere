@@ -7,7 +7,7 @@ const { initializeApp, cert } = require("firebase-admin/app");
 const { getAuth } = require("firebase-admin/auth");
 const jwt = require("jsonwebtoken");
 const crypto = require("crypto");
-const nodemailer = require("nodemailer");
+const { Resend } = require("resend");
 const { rateLimit } = require("express-rate-limit");
 require("dotenv").config();
 
@@ -23,15 +23,7 @@ initializeApp({
 const app = express();
 const PORT = process.env.PORT || 5000;
 const JWT_SECRET = process.env.JWT_SECRET;
-const mailTransporter = nodemailer.createTransport({
-  host: process.env.SMTP_HOST,
-  port: Number(process.env.SMTP_PORT),
-  secure: Number(process.env.SMTP_PORT) === 465,
-  auth: {
-    user: process.env.SMTP_USER,
-    pass: process.env.SMTP_PASS,
-  },
-});
+const resend = new Resend(process.env.RESEND_API_KEY);
 
 
 if (!JWT_SECRET || JWT_SECRET.length < 32) {
@@ -985,17 +977,21 @@ app.post(
     const resetUrl =
       `${process.env.FRONTEND_URL}/reset-password?token=${resetToken}`;
 
-    await mailTransporter.sendMail({
-      from: process.env.SMTP_FROM,
-      to: normalizedEmail,
-      subject: "WorkSphere Password Reset",
-      text:
-        `You requested a password reset for WorkSphere.\n\n` +
-        `Reset your password using this link:\n${resetUrl}\n\n` +
-        `This link expires in 15 minutes.\n\n` +
-        `If you did not request this, ignore this email.`,
-    });
+    const { data, error } = await resend.emails.send({
+  from: "WorkSphere <onboarding@resend.dev>",
+  to: [normalizedEmail],
+  subject: "WorkSphere Password Reset",
+  text:
+    `You requested a password reset for WorkSphere.\n\n` +
+    `Reset your password using this link:\n${resetUrl}\n\n` +
+    `This link expires in 15 minutes.\n\n` +
+    `If you did not request this, ignore this email.`,
+});
 
+if (error) {
+  console.error("Resend email error:", error.message);
+  throw new Error("Password reset email could not be sent.");
+}
     return res.json({
       message: successMessage,
     });
